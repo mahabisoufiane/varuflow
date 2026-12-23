@@ -16,8 +16,8 @@ const VALID_PLANS = new Set(["starter", "pro", "professional", "enterprise", "fr
 function signupProblem(message: string) {
   const m = message.toLowerCase();
   if (m.includes("already registered") || m.includes("already in use") || m.includes("email taken")) return "errors.emailTaken";
-  if (m.includes("weak password") || m.includes("password should")) return "auth.passwordNeeds";
-  if (m.includes("rate limit") || m.includes("too many")) return "errors.accountLocked";
+  if (m.includes("password")) return "auth.passwordRefused";
+  if (m.includes("rate limit") || m.includes("security purposes") || m.includes("too many")) return "errors.accountLocked";
   if (m.includes("network") || m.includes("fetch")) return "errors.networkError";
   return "errors.serverError";
 }
@@ -42,6 +42,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [away, setAway] = useState(false); // on the way to Google or Microsoft
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState("");
 
@@ -99,7 +100,7 @@ export default function SignupPage() {
   return (
     <AuthPage {...page}>
       <div className="auth-inner">
-        <OtherWays disabled={busy} onStart={() => setError(null)} onProblem={(m) => setError(t(m === null ? "errors.networkError" : signupProblem(m)))} />
+        <OtherWays disabled={busy} onBusy={(b) => { setAway(b); if (b) setError(null); }} onProblem={(m) => setError(t(m === null ? "errors.networkError" : signupProblem(m)))} />
         <div className="auth-or">{t("auth.orWithEmail")}</div>
         <form className="auth-form" onSubmit={submit} noValidate>
           <AuthField name="name" type="text" autoComplete="name" label={t("auth.yourName")} value={name} problem={shown("name")}
@@ -108,7 +109,7 @@ export default function SignupPage() {
             onChange={(v) => { setEmail(v); typed.email = v; }} />
           <NewPasswordField label={t("auth.password")} value={password} problem={shown("password")} onChange={setPassword} />
           {error && <AuthError>{error}</AuthError>}
-          <GoButton busy={busy}>{t("auth.startTrial")}</GoButton>
+          <GoButton busy={busy} disabled={away}>{t("auth.startTrial")}</GoButton>
         </form>
         <p className="auth-small">
           {t("auth.hasAccount")} <Link href="/auth/login" className="auth-link">{t("auth.login")}</Link>

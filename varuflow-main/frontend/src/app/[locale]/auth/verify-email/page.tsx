@@ -12,7 +12,7 @@ export default function VerifyEmailPage() {
   const email = isEmail(given) ? given.trim() : "";
   return (
     <AuthPage title={t("signupTitle")} lead={t("signupLead")}>
-      <AuthDone icon="mail" title={t("checkInboxTitle")}>
+      <AuthDone still icon="mail" title={t("checkInboxTitle")}>
         <p>{email ? t("checkInboxSubtitle", { email }) : t("checkInboxNoAddress")}</p>
         <p>{t("spamHint")}</p>
         {email && <ResendButton send={() => createClient().auth.resend({ type: "signup", email })} />}

@@ -15,6 +15,9 @@ export const typed = { name: "", email: "" };
 
 export const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
 
+/** The service's "wait a moment" answers. */
+export const tooSoon = (message: string) => /rate limit|too many|security purposes/i.test(message);
+
 /** The same four rules the visitor sees under the field. */
 export const passwordRules = (p: string) =>
   [
@@ -88,9 +91,10 @@ type FieldProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" |
   value: string;
   problem?: string;
   onChange: (value: string) => void;
+  hint?: string;
   "data-testid"?: string;
 };
-export function AuthField({ name, label, problem, onChange, type, children, ...input }: FieldProps) {
+export function AuthField({ name, label, problem, hint, onChange, type, children, ...input }: FieldProps) {
   const t = useTranslations("auth");
   const [visible, setVisible] = useState(false);
   const id = `auth-${name}`;
@@ -105,12 +109,12 @@ export function AuthField({ name, label, problem, onChange, type, children, ...i
         data-secret={secret || undefined}
         placeholder=" "
         aria-invalid={!!problem}
-        aria-describedby={problem ? `${id}-problem` : undefined}
+        aria-describedby={[problem && `${id}-problem`, hint].filter(Boolean).join(" ") || undefined}
         onChange={(e) => onChange(e.target.value)}
       />
       <label htmlFor={id}>{label}</label>
       {secret && (
-        <button type="button" className="auth-see" aria-pressed={visible} aria-label={t("showPassword")} onClick={() => setVisible(!visible)}>
+        <button type="button" className="auth-see" aria-label={t(visible ? "hidePassword" : "showPassword")} onClick={() => setVisible(!visible)}>
           {t(visible ? "hide" : "show")}
         </button>
       )}
@@ -129,12 +133,15 @@ export function AuthField({ name, label, problem, onChange, type, children, ...i
 export function NewPasswordField(props: Omit<FieldProps, "name" | "type" | "autoComplete">) {
   const t = useTranslations("auth");
   return (
-    <AuthField {...props} name="password" type="password" autoComplete="new-password">
-      <ul className="auth-rules">
+    <AuthField {...props} name="password" type="password" autoComplete="new-password" hint="auth-rules">
+      <ul className="auth-rules" id="auth-rules">
         {passwordRules(props.value).map(([rule, met]) => (
           <li key={rule} data-met={met}>
             <i aria-hidden="true" />
-            {t(rule)}
+            <span>
+              {t(rule)}
+              <span className="sr-only">{t(met ? "ruleMet" : "ruleMissing")}</span>
+            </span>
           </li>
         ))}
       </ul>
@@ -142,9 +149,9 @@ export function NewPasswordField(props: Omit<FieldProps, "name" | "type" | "auto
   );
 }
 
-export function GoButton({ busy, children, ...rest }: { busy: boolean; children: React.ReactNode; "data-testid"?: string }) {
+export function GoButton({ busy, disabled, children, ...rest }: { busy: boolean; disabled?: boolean; children: React.ReactNode; "data-testid"?: string }) {
   return (
-    <button type="submit" className="auth-go" disabled={busy} aria-busy={busy} {...rest}>
+    <button type="submit" className="auth-go" disabled={busy || disabled} aria-busy={busy} {...rest}>
       <span>{children}</span>
       <span aria-hidden="true">
         {busy ? (
@@ -179,12 +186,12 @@ const MicrosoftMark = () => (
 /** Google and Microsoft. `onProblem` gets the provider's message, or null when the network failed. */
 export function OtherWays({
   disabled,
-  onStart,
+  onBusy,
   onProblem,
   children,
 }: {
   disabled: boolean;
-  onStart: () => void;
+  onBusy: (busy: boolean) => void;
   onProblem: (message: string | null) => void;
   children?: (busy: boolean) => React.ReactNode;
 }) {
@@ -192,13 +199,13 @@ export function OtherWays({
   const [busy, setBusy] = useState<string | null>(null);
   // Coming back with the browser's Back button must not leave the buttons switched off.
   useEffect(() => {
-    const back = (e: PageTransitionEvent) => { if (e.persisted) setBusy(null); };
+    const back = (e: PageTransitionEvent) => { if (e.persisted) { setBusy(null); onBusy(false); } };
     window.addEventListener("pageshow", back);
     return () => window.removeEventListener("pageshow", back);
-  }, []);
+  }, [onBusy]);
   const start = async (name: string, signIn: typeof signInWithGoogle) => {
     setBusy(name);
-    onStart();
+    onBusy(true);
     try {
       const { error } = await signIn();
       if (!error) return; // on the way to the provider
@@ -207,6 +214,7 @@ export function OtherWays({
       onProblem(null);
     }
     setBusy(null);
+    onBusy(false);
   };
   const off = disabled || !!busy;
   return (
@@ -224,10 +232,10 @@ export function OtherWays({
   );
 }
 
-/** What replaces the form when it is done. It takes the focus, so a screen reader reads it out. */
-export function AuthDone({ icon, title, children }: { icon: "mail" | "check" | "stop"; title: string; children: React.ReactNode }) {
+/** What replaces the form when it is done. It takes the focus, so a screen reader reads it out; not where it is there from the start (`still`). */
+export function AuthDone({ icon, title, still, children }: { still?: boolean; icon: "mail" | "check" | "stop"; title: string; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.focus(), []);
+  useEffect(() => { if (!still) box.current?.focus(); }, [still]);
   const path = { mail: "M14 23h36v22H14zM14 24l18 13 18-13", check: "M19 33l9 9 17-19", stop: "M32 18v17M32 45v.5" }[icon];
   return (
     <div className="auth-inner auth-done" data-tone={icon} ref={box} tabIndex={-1}>
@@ -242,14 +250,14 @@ export function AuthDone({ icon, title, children }: { icon: "mail" | "check" | "
 }
 
 /** "Didn't get it?" with an honest answer: sent again, or not. */
-export function ResendButton({ send }: { send: () => Promise<{ error: unknown }> }) {
+export function ResendButton({ send, label }: { send: () => Promise<{ error: { message: string } | null }>; label?: string }) {
   const t = useTranslations("auth");
   const [state, setState] = useState<"idle" | "busy" | "sent" | "failed">("idle");
   const press = async () => {
     setState("busy");
     try {
       const { error } = await send();
-      setState(error ? "failed" : "sent");
+      setState(error && !tooSoon(error.message) ? "failed" : "sent");
     } catch {
       setState("failed");
     }
@@ -260,7 +268,7 @@ export function ResendButton({ send }: { send: () => Promise<{ error: unknown }>
       {state === "failed" && <AuthError>{t("resendFailed")}</AuthError>}
       {state !== "sent" && (
         <button type="button" className="auth-quiet" disabled={state === "busy"} onClick={press}>
-          {t("resendEmail")}
+          {label ?? t("resendEmail")}
         </button>
       )}
     </>

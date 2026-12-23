@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
-import { AuthDone, AuthError, AuthField, AuthPage, BackToSignIn, GoButton, ResendButton, focusFirst, isEmail, typed } from "@/components/auth/AuthKit";
+import { AuthDone, AuthError, AuthField, AuthPage, BackToSignIn, GoButton, ResendButton, focusFirst, isEmail, tooSoon, typed } from "@/components/auth/AuthKit";
 
 export default function ForgotPasswordPage() {
   const t = useTranslations();
@@ -25,7 +25,8 @@ export default function ForgotPasswordPage() {
     setBusy(true);
     try {
       const { error } = await send(email.trim());
-      if (error) setError(t(/rate limit|too many|security purposes/i.test(error.message) ? "errors.accountLocked" : "errors.serverError"));
+      // "Too soon" is only said about addresses that have an account, so the answer is the same as for any other.
+      if (error && !tooSoon(error.message)) setError(t("errors.serverError"));
       else setSentTo(email.trim());
     } catch {
       setError(t("errors.networkError"));

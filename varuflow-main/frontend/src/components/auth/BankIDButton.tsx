@@ -145,19 +145,22 @@ export default function BankIDButton({ disabled }: { disabled?: boolean }) {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="bankid-title"
+          onKeyDown={(e) => { if (e.key === "Escape") cancel(); }}
         >
           <div
             className="relative w-full max-w-sm rounded-2xl p-6 text-center"
             style={{ background: "var(--vf-bg-elevated)", border: "1px solid var(--vf-border)", color: "var(--vf-text-primary)" }}
           >
             <button
+              autoFocus
               onClick={cancel}
               className="absolute right-3 top-3 rounded-full p-1 opacity-60 hover:opacity-100"
               aria-label="Close"
             >
               <X size={18} />
             </button>
-            <h3 className="text-lg font-semibold mb-4">{t("bankid_login")}</h3>
+            <h3 id="bankid-title" className="text-lg font-semibold mb-4">{t("bankid_login")}</h3>
             <p className="text-sm mb-4" style={{ color: "var(--vf-text-muted)" }}>
               {t("bankid_scanning")}
             </p>

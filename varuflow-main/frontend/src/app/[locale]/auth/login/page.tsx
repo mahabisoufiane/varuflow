@@ -9,9 +9,11 @@ import BankIDButton from "@/components/auth/BankIDButton";
 import { AuthError, AuthField, AuthPage, GoButton, OtherWays, focusFirst, isEmail, typed } from "@/components/auth/AuthKit";
 
 function safeNext(raw: string | null): string {
-  if (!raw) return "/dashboard";
-  if (raw.startsWith("//") || raw.includes("://") || raw.includes("\\")) return "/dashboard";
-  return raw.startsWith("/") ? raw : "/dashboard";
+  // Read the way the browser will: it drops tabs and line breaks, so a check of the text alone is not enough.
+  const plain = (raw ?? "").replace(/[\u0000-\u0020]/g, "");
+  if (!/^\/(?![/\\])/.test(plain)) return "/dashboard";
+  const here = "https://varuflow.invalid", url = new URL(plain, here);
+  return url.origin === here ? url.pathname + url.search + url.hash : "/dashboard";
 }
 
 function loginProblem(message: string) {
@@ -33,6 +35,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [away, setAway] = useState(false); // on the way to Google or Microsoft
   // The callback sends people here when a confirmation or sign-in link did not work.
   const [error, setError] = useState<string | null>(searchParams.get("error") === "auth_callback_failed" ? t("auth.callbackFailed") : null);
 
@@ -61,7 +64,7 @@ export default function LoginPage() {
   return (
     <AuthPage title={t("auth.login")} lead={t("auth.loginDescription")}>
       <div className="auth-inner">
-        <OtherWays disabled={busy} onStart={() => setError(null)} onProblem={(m) => setError(t(m === null ? "errors.networkError" : loginProblem(m)))}>
+        <OtherWays disabled={busy} onBusy={(b) => { setAway(b); if (b) setError(null); }} onProblem={(m) => setError(t(m === null ? "errors.networkError" : loginProblem(m)))}>
           {(off) => <BankIDButton disabled={off} />}
         </OtherWays>
         <div className="auth-or">{t("auth.orWithEmail")}</div>
@@ -74,7 +77,7 @@ export default function LoginPage() {
             <Link href="/auth/forgot-password" className="auth-link">{t("auth.forgotPassword")}</Link>
           </p>
           {error && <AuthError>{error}</AuthError>}
-          <GoButton busy={busy} data-testid="login-button">{t("auth.login")}</GoButton>
+          <GoButton busy={busy} disabled={away} data-testid="login-button">{t("auth.login")}</GoButton>
         </form>
         <p className="auth-small">
           {t("auth.noAccount")} <Link href="/auth/signup" className="auth-link">{t("auth.signup")}</Link>
