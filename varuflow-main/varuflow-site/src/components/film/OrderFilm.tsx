@@ -16,7 +16,7 @@ export function OrderFilm() {
   const t = useTranslations("film");
   const locale = asLocale(useLocale());
   const root = useRef<HTMLDivElement>(null);
-  const time = useRef(FIRST);
+  const time = useRef<number>(FIRST);
   const draw = useRef<(t: number) => void>(() => {});
   const [playing, setPlaying] = useState(false);
   const [chapter, setChapter] = useState(0);
