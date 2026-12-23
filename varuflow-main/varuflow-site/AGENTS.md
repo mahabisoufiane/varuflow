@@ -22,7 +22,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **The film** (`src/components/film`): one order from shelf to paid, drawn as SVG and moved by `frame(t)` in `story.ts`, which
   is pure arithmetic. Yellow is only ever the goods. Its figures come from `sample-invoice.ts`. `ModuleScene` holds the six
   small pictures; each is drawn finished and plays once when seen.
-- **One primary button**: yellow (`.button.go`) starts the trial or sends the demo request. Everything else is an outline.
+- **Buttons** are pills without outlines. `.button.go` (pine with a yellow disc, white on pine ground) starts the trial, sends the
+  demo request or turns the sample order into its invoice. Everything else is `.button.line`, a tint of the ground.
 - **Phones**: login stays visible, everything pressable is at least 44 px, nothing sticks out at 320 px, and both
   languages use the same type scale.
 - **First screen** of the home and solution pages: stock and invoicing. Point of sale stays in module and pricing content.

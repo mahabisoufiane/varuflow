@@ -46,7 +46,7 @@ export function SampleSheet() {
   return (
     <div className="invoice" ref={root}>
       <noscript dangerouslySetInnerHTML={{ __html: `<style>${NO_SCRIPT}</style>` }} />
-      <button type="button" className="button line step" onClick={press}>{t(["toInvoice", "toPaid", "again"][step])}</button>
+      <button type="button" className="button go step" onClick={press}>{t(["toInvoice", "toPaid", "again"][step])}</button>
       <p className="hidden-text" role="status">{step === 1 ? t("isInvoice", { n, total: due }) : step === 2 ? t("isPaid", { n }) : ""}</p>
       <article className="paper" data-step={step} aria-label={t("label")}>
         <div className="paper-head">
