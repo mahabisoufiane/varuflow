@@ -1,4 +1,4 @@
-/** The packing bench: a three-copy form (white, yellow, green) lying on pine. */
+/** The packing bench: a three-copy form (white, yellow, pink) lying on navy. */
 export function Desk({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
     <div className={`desk ${className}`}>

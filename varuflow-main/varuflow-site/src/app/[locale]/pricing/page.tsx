@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { PricingTiers } from "@/components/site/PricingTiers";
+import { Words } from "@/components/motion/Words";
 import { EndBand } from "@/components/site/EndBand";
 import { StartButton } from "@/components/ui/Button";
 import { MODULES } from "@/content/modules";
@@ -93,7 +94,7 @@ export default async function PricingPage({
       />
       <section className="section plain">
         <div className="head">
-          <h1 className="giant">{t("title")}</h1>
+          <h1 className="giant"><Words>{t("title")}</Words></h1>
           <p className="lead">{t("sub")}</p>
         </div>
         <PricingTiers locale={loc} />
@@ -114,7 +115,7 @@ export default async function PricingPage({
       </section>
 
       <section className="section faq tinted">
-        <h2 className="large">{t("faq.title")}</h2>
+        <h2 className="large"><Words>{t("faq.title")}</Words></h2>
         <div>
           {([1, 2, 3, 4, 5] as const).map((i) => (
             <details key={i}><summary>{t(`faq.q${i}`)}</summary><p>{t(`faq.a${i}`)}</p></details>

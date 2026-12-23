@@ -1,3 +1,5 @@
+import { Words } from "@/components/motion/Words";
+import { OrderFilm } from "@/components/film/OrderFilm";
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { DemoForm } from "@/components/site/DemoForm";
@@ -30,9 +32,12 @@ export default async function DemoPage({
 
   return (
     <section className="split meet">
+      <div className="meet-left">
       <div className="say">
-        <h1 className="giant">{t("title")}</h1>
+        <h1 className="giant"><Words>{t("title")}</Words></h1>
         <p className="lead">{t("sub")}</p>
+      </div>
+      <OrderFilm from={10.2} to={15.2} />
       </div>
       <Desk>
         <div className="paper"><DemoForm /></div>

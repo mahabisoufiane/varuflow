@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
+import { Words } from "@/components/motion/Words";
 import { EndBand } from "@/components/site/EndBand";
 import { JsonLd } from "@/components/site/JsonLd";
 import { ModuleScene } from "@/components/film/ModuleScene";
@@ -65,9 +66,9 @@ export default async function ModulePage({ params }: { params: Params }) {
           })),
         }}
       />
-      <section className="split opening">
+      <section className="split opening" data-world={m.slug}>
         <div className="say">
-          <h1 className="giant">{m.name[loc]}</h1>
+          <h1 className="giant"><Words>{m.name[loc]}</Words></h1>
           <p className="lead">{m.valueProp[loc]}</p>
           <div className="buttons"><StartButton locale={loc} label={t("cta")} /><BookDemoButton label={nav("demo")} /></div>
           <ModuleScene name={m.slug} large />
@@ -86,7 +87,7 @@ export default async function ModulePage({ params }: { params: Params }) {
       </section>
 
       <section className="section">
-        <h2 className="large">{t("worksWith")}</h2>
+        <h2 className="large"><Words>{t("worksWith")}</Words></h2>
         <Ledger entries={related.map((r) => ({ href: `/modules/${r.slug}`, title: r.name[loc], text: r.description[loc], scene: r.slug }))} />
       </section>
 

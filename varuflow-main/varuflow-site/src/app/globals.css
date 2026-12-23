@@ -1,20 +1,25 @@
 @import "tailwindcss";
 @source "../";
 
-/* Varuflow: the colours, letters and things of a warehouse. The same tokens as the phone app.
-   Pine is the building, yellow is the goods and the one button that matters, paper is where you read. */
+/* Varuflow: a winter day in print inks. Cobalt is the brand, sun is only ever the goods and what you press,
+   coral, mint, lilac and pink give each page its own world. */
 @theme {
-  --color-pine: #0e3b2d;
-  --color-pine-deep: #071d17;
-  --color-pine-light: #1d5443;
-  --color-fog: #b9d3c7;
-  --color-yellow: #ffcf24;
-  --color-ink: #10201a;
-  --color-mute: #51625a;
-  --color-concrete: #e4ebe6;
-  --color-line: #c3cfc8;
+  --color-navy: #171c4e;
+  --color-navy-deep: #0d1033;
+  --color-navy-light: #333c96;
+  --color-cobalt: #3a45f5;
+  --color-sun: #ffc933;
+  --color-coral: #ff6a45;
+  --color-mint: #a3ecd0;
+  --color-lilac: #cbbcff;
+  --color-pink: #ffc0d8;
+  --color-ice: #e9edff;
+  --color-mist: #ced4ff;
+  --color-ink: #12153a;
+  --color-mute: #51567c;
+  --color-line: #ccd2ee;
   --color-paper: #ffffff;
-  --font-sans: var(--font-instrument), system-ui, sans-serif;
-  --font-number: var(--font-shoulders), Impact, sans-serif;
+  --font-sans: var(--font-bricolage), system-ui, sans-serif;
+  --font-number: var(--font-bricolage), system-ui, sans-serif;
 }
 @import "./site.css";

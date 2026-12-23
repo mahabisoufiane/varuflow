@@ -1,5 +1,6 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import { Belt } from "@/components/motion/Belt";
 import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
 import { asLocale } from "@/lib/links";
@@ -10,6 +11,8 @@ export function Footer() {
   const legal = useTranslations("legal");
   const locale = asLocale(useLocale());
   return (
+    <>
+    <Belt />
     <footer className="foot">
       <div className="foot-lists">
         <p className="foot-line">{t("tagline")}</p>
@@ -24,5 +27,6 @@ export function Footer() {
       </div>
       <p className="foot-small">© {new Date().getFullYear()} Varuflow. {t("copyright")}</p>
     </footer>
+    </>
   );
 }

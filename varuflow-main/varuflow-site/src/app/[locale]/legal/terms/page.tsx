@@ -1,3 +1,4 @@
+import { Words } from "@/components/motion/Words";
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
@@ -34,7 +35,7 @@ export default async function LegalPage({
   return (
     <section className="section plain legal">
       <div className="head">
-        <h1 className="giant">{t("termsTitle")}</h1>
+        <h1 className="giant"><Words>{t("termsTitle")}</Words></h1>
         <p className="lead">{t("underReview")}</p>
         <Link href="/" className="more">{t("backHome")}</Link>
       </div>

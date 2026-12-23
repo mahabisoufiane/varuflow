@@ -135,6 +135,22 @@ const name = process.env.BROWSER ?? "chromium";
   }
   console.log("the film: passed");
 
+  // The pages answer: a press throws cartons that go away again, the belt follows the scroll, the van brings the next page, also
+  // by keyboard and from the menu, and the curtain never stays. With less motion asked for, links just open.
+  {
+    const page = await visit(); await page.goto(base + "/sv"); await page.waitForTimeout(400);
+    await page.locator(".film-bar li button").first().click(); await page.waitForSelector("canvas.burst"); await page.waitForSelector("canvas.burst", { state: "detached", timeout: 6000 });
+    const belt = () => page.locator(".belt-goods").first().evaluate((e) => e.style.transform); await page.mouse.wheel(0, 500); await page.waitForTimeout(400); const one = await belt(); await page.mouse.wheel(0, 500); await page.waitForTimeout(300); assert.notEqual(await belt(), one, "the belt stands still");
+    const clear = () => page.waitForFunction(() => !document.querySelector(".wipe")?.matches(":popover-open"), null, { timeout: 5000 });
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.click('.top-links a[href$="/sv/pricing"]'); await page.waitForURL("**/sv/pricing"); await clear();
+    await page.locator('.top-links a[href$="/sv/demo"]').focus(); await page.keyboard.press("Enter"); await page.waitForURL("**/sv/demo"); await clear();
+    await page.click(".top .menu-button"); await page.click('dialog.menu a[href$="/sv/modules/pos"]'); await page.waitForURL("**/sv/modules/pos"); await clear(); assert(!(await page.locator("dialog.menu").isVisible()));
+    await page.goBack(); await page.waitForURL("**/sv/demo"); await clear(); await page.context().close();
+    const quiet = await visit({ reducedMotion: "reduce" }); await quiet.goto(base + "/en"); await quiet.locator(".film-bar li button").first().click(); assert.equal(await quiet.locator("canvas.burst").count(), 0);
+    await quiet.click('.top-links a[href$="/en/pricing"]'); await quiet.waitForURL("**/en/pricing"); await quiet.context().close();
+  }
+  console.log("pages that answer: passed");
+
   // With "reduce motion" nothing moves; without JavaScript the finished invoice is there to read.
   {
     const calm = await visit({ reducedMotion: "reduce" }); await calm.goto(base + "/en");

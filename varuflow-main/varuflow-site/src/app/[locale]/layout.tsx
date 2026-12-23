@@ -10,14 +10,14 @@ import { asLocale } from "@/lib/links";
 import { SITE_URL } from "@/lib/seo";
 import { ConsentGate } from "@/components/site/ConsentGate";
 import { Header } from "@/components/site/Header";
+import { Alive } from "@/components/motion/Alive";
 import { Footer } from "@/components/site/Footer";
 import "../globals.css";
 
-// The two typefaces of the brand, the same files as in the phone app (both OFL, licences beside them).
-const shoulders = localFont({ src: "../../fonts/big-shoulders-bold.ttf", weight: "700", variable: "--font-shoulders", display: "swap", adjustFontFallback: "Arial" });
-const instrument = localFont({ src: [{ path: "../../fonts/instrument-sans.ttf", weight: "400" }, { path: "../../fonts/instrument-sans-bold.ttf", weight: "700" }], variable: "--font-instrument", display: "swap" });
+// One typeface with some life in it, for titles and text (OFL, licence beside it).
+const bricolage = localFont({ src: [{ path: "../../fonts/bricolage.ttf", weight: "400" }, { path: "../../fonts/bricolage-bold.ttf", weight: "700" }], variable: "--font-bricolage", display: "swap" });
 
-export const viewport: Viewport = { themeColor: "#0e3b2d" };
+export const viewport: Viewport = { themeColor: "#3a45f5" };
 
 export async function generateMetadata({
   params,
@@ -61,7 +61,7 @@ export default async function LocaleLayout({
   } as unknown as Messages;
 
   return (
-    <html lang={locale} className={`${shoulders.variable} ${instrument.variable}`}>
+    <html lang={locale} className={bricolage.variable}>
       <body>
         <NextIntlClientProvider messages={clientMessages}>
           <Header
@@ -71,6 +71,7 @@ export default async function LocaleLayout({
           <main id="content">{children}</main>
           <Footer />
           <ConsentGate />
+          <Alive />
         </NextIntlClientProvider>
       </body>
     </html>

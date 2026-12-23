@@ -2,15 +2,23 @@ import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { BookDemoButton } from "@/components/site/BookDemoButton";
+import { Words } from "@/components/motion/Words";
 import { EndBand } from "@/components/site/EndBand";
 import { JsonLd } from "@/components/site/JsonLd";
 import { StartButton } from "@/components/ui/Button";
-import { Desk } from "@/components/site/Desk";
+import { OrderFilm } from "@/components/film/OrderFilm";
 import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
 import { Link } from "@/i18n/navigation";
 import { asLocale } from "@/lib/links";
 import { pageMetadata, SITE_URL } from "@/lib/seo";
+
+/** The part of the film each kind of business knows best. */
+const SCENES: Record<string, { from: number; to: number }> = {
+  wholesale: { from: 0, to: 15 },
+  retail: { from: 15.4, to: 24.2 },
+  restaurants: { from: 11, to: 21 },
+};
 
 type Params = Promise<{ locale: string; slug: string }>;
 
@@ -61,20 +69,23 @@ export default async function SolutionPage({ params }: { params: Params }) {
           })),
         }}
       />
-      <Desk className="cover opening">
-        <div className="paper">
-          <h1 className="giant">{s.headline[loc]}</h1>
-          <p className="lead">{s.subheadline[loc]}</p>
-          <div className="buttons">
-            <StartButton locale={loc} label={t("cta")} />
-            <BookDemoButton label={t("ctaSecondary")} />
+      <section className="opening" data-world={s.slug}>
+        <div className="marquee">
+          <h1 className="title long"><Words>{s.headline[loc]}</Words></h1>
+          <div className="marquee-say">
+            <p className="lead">{s.subheadline[loc]}</p>
+            <div className="buttons">
+              <StartButton locale={loc} label={t("cta")} />
+              <BookDemoButton label={t("ctaSecondary")} />
+            </div>
           </div>
         </div>
-      </Desk>
+        <OrderFilm from={SCENES[s.slug]?.from} to={SCENES[s.slug]?.to} shop={s.slug === "restaurants" ? "Exempelkrogen" : undefined} />
+      </section>
 
       {/* The problem on the left, what answers it on the right. */}
       <section className="section pains">
-        <h2 className="large">{t("painsTitle")}</h2>
+        <h2 className="large"><Words>{t("painsTitle")}</Words></h2>
         {s.painPoints.map((p) => {
           const mod = MODULES.find((m) => m.slug === p.moduleSlug);
           return (

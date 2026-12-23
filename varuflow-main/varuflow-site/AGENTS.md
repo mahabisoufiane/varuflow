@@ -16,20 +16,22 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **Turbopack only** — never add a webpack config.
 - **Styling**: colours and fonts are tokens in `@theme` in `src/app/globals.css`; everything else is plain CSS by section
   in `src/app/site.css`. There is no `tailwind.config.js` and there must never be one.
-- **Design**: "Följesedeln", the paper that runs a wholesaler. White and pine, a three-copy form (white, yellow, green)
-  lying on a pine bench, and the people who move the goods, heavy pine rules, lists set like a printed price list. Big Shoulders for titles and numbers,
-  Instrument Sans for text (local files, same as the phone app). No stock photos, no icon cards.
+- **Design**: a winter day in print inks. Cobalt is the brand, sun is only the goods and the disc on the main button, and coral,
+  mint, lilac and pink give each page its own world (`data-world` in `site.css`). Everything drawn is flat ink with hatched
+  shadows and grain. One typeface, Bricolage Grotesque. No stock photos, no icon cards, no gradients except the film's sky.
 - **The film** (`src/components/film`): one order from shelf to paid, drawn as SVG and moved by `frame(t)` in `story.ts`, which
-  is pure arithmetic. Yellow is only ever the goods. Its figures come from `sample-invoice.ts`. `ModuleScene` holds the six
+  is pure arithmetic. The cat rides on the van. Its figures come from `sample-invoice.ts`. `ModuleScene` holds the six
   small pictures; each is drawn finished and plays once when seen.
-- **Buttons** are pills without outlines. `.button.go` (pine with a yellow disc, white on pine ground) starts the trial, sends the
+- **Buttons** are pills without outlines. `.button.go` (dark with a yellow disc, white on dark ground) starts the trial, sends the
   demo request or turns the sample order into its invoice. Everything else is `.button.line`, a tint of the ground.
 - **Phones**: login stays visible, everything pressable is at least 44 px, nothing sticks out at 320 px, and both
   languages use the same type scale.
 - **First screen** of the home and solution pages: stock and invoicing. Point of sale stays in module and pricing content.
 - **The sample invoice** lives in `src/content/sample-invoice.ts`; its sums are computed, its names are made up.
-- **Movement** shows goods or paper moving, or answers a tap. Anything longer than five seconds can be paused, stops when it is
-  off screen, and with "reduce motion" does not start by itself. No fading or sliding in of text and sections.
+- **Movement** (`src/components/motion`): goods and paper move, and everything pressed answers. `Alive` marks what has been reached
+  (`data-run`), throws cartons at a press and drives the van between pages; `Words` puts titles down; `Belt` is driven by the
+  scroll. The finished state is always the plain CSS state, so nothing is hidden without JavaScript. Anything that runs by itself
+  for more than five seconds has a pause button and stops off screen. With "reduce motion" all of it stands still.
 - **Test**: `npm run build && npm start`, then `node test/site.spec.mjs`.
 - **i18n**: next-intl with `/sv` (default) and `/en`, `[locale]` segment,
   `localePrefix: "always"`. Use `Link`/`useRouter` from `@/i18n/navigation`,
