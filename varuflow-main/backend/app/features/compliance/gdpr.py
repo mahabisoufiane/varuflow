@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -327,6 +327,11 @@ async def delete_organization(
         # both legal and correct. (Item 44.)
         from app.services import document_service as _docsvc
         documents_purged = await _docsvc.gdpr_purge_documents(db, org_id=org_id)
+
+        # Phone app backups hold copies of customer PII and the org row is
+        # only anonymised, so the foreign key cascade never removes them.
+        from app.features.mobile.mobile_backup import MobileBackup
+        await db.execute(delete(MobileBackup).where(MobileBackup.org_id == org_id))
 
         await log_action(
             db,
