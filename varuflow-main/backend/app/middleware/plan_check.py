@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.middleware.auth import get_current_user
 from app.features.auth.organization import OrgPlan, OrgRole, Organization, OrganizationMember
 from app.services.plan_limits import (
     ApproachingLimitError,
@@ -44,25 +43,14 @@ _ROLE_RANK: dict[OrgRole, int] = {
 }
 
 
-async def _get_org_plan(user_id: uuid.UUID, db: AsyncSession) -> OrgPlan:
-    """Look up the organisation plan for a user via their OrganizationMember row.
+async def _get_org_plan(org_id: uuid.UUID, db: AsyncSession) -> OrgPlan:
+    """Return the plan of *org_id*, the request's active organisation.
 
-    When a user belongs to multiple orgs (e.g. invited to a partner's org
-    alongside their own), this function MUST resolve to the same org that
-    `get_current_member` resolves to — otherwise `require_plan` would gate
-    on Org A's plan while the request body operates on Org B's data,
-    letting a user on a FREE org access PRO features by virtue of having a
-    PRO membership in a different org. Matches the deterministic ordering
-    used in middleware/auth.py: earliest-joined membership wins.
+    Always pass ``member.org_id`` from ``get_current_member``. That is the org
+    the route reads and writes (it honours ``X-Branch-Org-Id``), so the gate
+    and the data can never belong to different organisations.
     """
-    row = await db.execute(
-        select(Organization.plan)
-        .join(OrganizationMember, OrganizationMember.org_id == Organization.id)
-        .where(OrganizationMember.user_id == user_id)
-        .order_by(OrganizationMember.created_at.asc(), OrganizationMember.id.asc())
-        .limit(1)
-    )
-    plan = row.scalar_one_or_none()
+    plan = await db.scalar(select(Organization.plan).where(Organization.id == org_id))
     if plan is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -81,11 +69,14 @@ def require_plan(minimum: OrgPlan):
             user: dict = Depends(get_current_user),
         ): ...
     """
+    from app.middleware.auth import get_current_member  # local: avoids circular import
+
     async def _check(
-        current_user: dict = Depends(get_current_user),
+        ctx: tuple = Depends(get_current_member),
         db: AsyncSession = Depends(get_db),
     ) -> None:
-        plan = await _get_org_plan(current_user["user_id"], db)
+        current_user, member = ctx
+        plan = await _get_org_plan(member.org_id, db)
         if _PLAN_RANK.get(plan, 0) < _PLAN_RANK.get(minimum, 999):
             log.warning(
                 '"event":"plan_gate_denied","user_id":"%s","has":"%s","required":"%s"',
@@ -160,11 +151,14 @@ def require_feature(feature_name: str):
     """
     from app.config import settings  # local import avoids circular load
 
+    from app.middleware.auth import get_current_member  # local: avoids circular import
+
     async def _check(
-        current_user: dict = Depends(get_current_user),
+        ctx: tuple = Depends(get_current_member),
         db: AsyncSession = Depends(get_db),
     ) -> None:
-        plan = await _get_org_plan(current_user["user_id"], db)
+        current_user, member = ctx
+        plan = await _get_org_plan(member.org_id, db)
         if not is_feature_unlocked(plan, feature_name):
             log.warning(
                 '"event":"feature_gate_denied","user_id":"%s","plan":"%s","feature":"%s"',
@@ -211,7 +205,7 @@ def require_module(module_key: str):
     ) -> None:
         _user_dict, member = ctx
         org_id = member.org_id
-        plan = await _get_org_plan(member.user_id, db)
+        plan = await _get_org_plan(org_id, db)
 
         plan_key = plan.value if hasattr(plan, "value") else str(plan)
         allowed_modules = PLAN_MODULES.get(plan_key, frozenset())
@@ -290,7 +284,7 @@ def check_resource_limit(resource: str, count_fn: Callable[..., Awaitable[int]])
     ) -> None:
         _user_dict, member = ctx
         org_id = member.org_id
-        plan = await _get_org_plan(member.user_id, db)
+        plan = await _get_org_plan(org_id, db)
 
         current = await count_fn(org_id, db)
 
