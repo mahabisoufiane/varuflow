@@ -6,6 +6,7 @@ import { Words } from "@/components/motion/Words";
 import { EndBand } from "@/components/site/EndBand";
 import { JsonLd } from "@/components/site/JsonLd";
 import { StartButton } from "@/components/ui/Button";
+import { ModuleScene } from "@/components/film/ModuleScene";
 import { ProductFilm } from "@/components/film/ProductFilm";
 import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
@@ -13,8 +14,8 @@ import { Link } from "@/i18n/navigation";
 import { asLocale } from "@/lib/links";
 import { pageMetadata, SITE_URL } from "@/lib/seo";
 
-/** Each kind of business starts at its own moment of the film. */
-const START: Record<string, number> = { wholesale: 0, retail: 4.65, restaurants: 7.2 };
+/** Wholesalers see the film; the others the screen they would use most. */
+const SCREEN: Record<string, string> = { retail: "inventory", restaurants: "ai" };
 
 type Params = Promise<{ locale: string; slug: string }>;
 
@@ -65,19 +66,27 @@ export default async function SolutionPage({ params }: { params: Params }) {
           })),
         }}
       />
-      <section className="opening stage">
-        <div className="marquee">
-          <h1 className="title long"><Words>{s.headline[loc]}</Words></h1>
-          <div className="marquee-say">
+      {SCREEN[s.slug] ? (
+        <section className="split opening screen" data-world={s.slug}>
+          <div className="say">
+            <h1 className="giant"><Words>{s.headline[loc]}</Words></h1>
             <p className="lead">{s.subheadline[loc]}</p>
-            <div className="buttons">
-              <StartButton locale={loc} label={t("cta")} />
-              <BookDemoButton label={t("ctaSecondary")} />
+            <div className="buttons"><StartButton locale={loc} label={t("cta")} /><BookDemoButton label={t("ctaSecondary")} /></div>
+          </div>
+          <div className="show"><ModuleScene name={SCREEN[s.slug]} large /></div>
+        </section>
+      ) : (
+        <section className="opening stage">
+          <div className="marquee">
+            <h1 className="title long"><Words>{s.headline[loc]}</Words></h1>
+            <div className="marquee-say">
+              <p className="lead">{s.subheadline[loc]}</p>
+              <div className="buttons"><StartButton locale={loc} label={t("cta")} /><BookDemoButton label={t("ctaSecondary")} /></div>
             </div>
           </div>
-        </div>
-        <ProductFilm start={START[s.slug]} />
-      </section>
+          <ProductFilm />
+        </section>
+      )}
 
       {/* The problem on the left, what answers it on the right. */}
       <section className="section pains">

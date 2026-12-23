@@ -39,7 +39,7 @@ export function SampleSheet() {
     const stamp = find(".paper-stamp"), total = find(".sums .due");
     // Below the top bar and the button, which stays in place on narrow screens.
     const top = 72 + find(".step").height + 16;
-    const move = stamp.top < top ? stamp.top - top : Math.max(0, Math.min(total.bottom + 12 - window.innerHeight, stamp.top - top));
+    const move = stamp.top < top ? stamp.top - top : Math.max(0, Math.min(total.bottom + 12 - (document.querySelector(".consent")?.getBoundingClientRect().top ?? window.innerHeight), stamp.top - top));
     if (move) window.scrollBy({ top: move, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
 

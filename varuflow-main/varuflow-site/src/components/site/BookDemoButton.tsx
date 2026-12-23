@@ -14,7 +14,7 @@ export function BookDemoButton({ label }: { label: string }) {
       <button type="button" className="button line" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>{label}</button>
       <dialog ref={dialog} className="demo-dialog" aria-label={t("title")} onClose={() => setOpen(false)} onClick={(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
         <div>
-          <button type="button" className="menu-button" onClick={() => dialog.current?.close()}>{t("close")}</button>
+          <button type="button" className="close" aria-label={t("close")} onClick={() => dialog.current?.close()}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" /></svg></button>
           <h2 className="large">{t("title")}</h2>
           <p>{t("sub")}</p>
           {open && <DemoForm />}

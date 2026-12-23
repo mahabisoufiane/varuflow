@@ -2,33 +2,33 @@
 
 /* The film of one order: cartons are scanned and stacked, and the invoice unfolds. The picture is a rendered video without a
    word in it; the figures are real text on top, in the visitor's language, and follow the things in the picture.
-   It plays while it is on screen and can be paused. With "reduce motion", without JavaScript, or if the browser will not
-   play it, the still with the invoice is shown. */
+   It plays while it is on screen and can be paused. The still is its first picture, so that nothing jumps; with "reduce
+   motion" it is the finished pile, and the film waits for the button. */
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { SAMPLE, sampleTotals } from "@/content/sample-invoice";
 import { asLocale } from "@/lib/links";
+import { calm } from "@/components/motion/calm";
 import { TRACK } from "./track";
 
 const BEAT = 1.55, CARTONS = 5, LENGTH = 11.6, STOCK = 48;
 /** Rendered twice: a wide one with room for the words on the left, a square one for phones. */
 const SHAPES = { wide: { file: "/film/order-wide", ratio: 16 / 9 }, tall: { file: "/film/order-tall", ratio: 1 } };
 
-export function ProductFilm({ start = 0, square = false }: { start?: number; square?: boolean }) {
+export function ProductFilm() {
   const t = useTranslations("film");
   const locale = asLocale(useLocale());
   const root = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null);
+  const asked = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState({ scanned: CARTONS, stacked: CARTONS, paid: true, quiet: true });
 
   useEffect(() => {
     const v = video.current!, e = root.current!;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const shape = square || e.clientWidth < 800 ? "tall" : "wide", { file, ratio } = SHAPES[shape], track = TRACK[shape];
+    const still = calm(), shape = e.clientWidth < 800 ? "tall" : "wide", { file, ratio } = SHAPES[shape], track = TRACK[shape];
     const cards = [...e.querySelectorAll<HTMLElement>(".film-card")];
     v.src = file + (v.canPlayType('video/webm; codecs="vp9"') ? ".webm" : ".mp4");
-    v.currentTime = start;
-    let id = 0, wanted = true, last = "";
+    let id = 0, wanted = !still, last = "";
     const tick = () => {
       const s = v.currentTime % LENGTH, beat = Math.min(CARTONS, s / BEAT);
       // On the wide film the first card stands beside the scanner, clear of the words of the page.
@@ -37,8 +37,8 @@ export function ProductFilm({ start = 0, square = false }: { start?: number; squ
       const W = e.clientWidth, H = e.clientHeight, w = Math.max(W, H * ratio), h = w / ratio;
       cards.forEach((card, c) => {
         const x = track[i][c * 2] + (track[i + 1][c * 2] - track[i][c * 2]) * k, y = track[i][c * 2 + 1] + (track[i + 1][c * 2 + 1] - track[i][c * 2 + 1]) * k;
-        const left = Math.min(W - card.offsetWidth - 12, Math.max(12, x * w - (w - W) / 2 - [shape === "wide" ? -0.1 * w : card.offsetWidth / 2, 0, 26][c]));
-        card.style.transform = `translate(${left.toFixed(1)}px, ${(y * h - (h - H) - [shape === "wide" ? card.offsetHeight * -0.2 : card.offsetHeight + 18, card.offsetHeight + 18, card.offsetHeight * 0.2][c]).toFixed(1)}px)`;
+        const left = Math.min(W - card.offsetWidth - 12, Math.max(12, x * w - (w - W) / 2 - [shape === "wide" ? -0.1 * w : card.offsetWidth / 2, card.offsetWidth + 26, -12][c]));
+        card.style.transform = `translate(${left.toFixed(1)}px, ${(y * h - (h - H) - [shape === "wide" ? card.offsetHeight * -0.2 : card.offsetHeight + 18, -0.19 * h, card.offsetHeight * 0.2][c]).toFixed(1)}px)`;
       });
       const state = { scanned: Math.min(CARTONS, Math.floor(beat + (BEAT - 1.1) / BEAT)), stacked: Math.min(CARTONS, Math.floor(beat + 0.03)), paid: s > 8.9 && s < 10.05, quiet: s < 0.25 || s > 7.85 };
       const key = JSON.stringify(state);
@@ -49,24 +49,22 @@ export function ProductFilm({ start = 0, square = false }: { start?: number; squ
     v.addEventListener("playing", run); v.addEventListener("pause", stop); v.addEventListener("seeked", tick);
     // Off screen it rests; a pause by the visitor is kept.
     const watch = new IntersectionObserver(([x]) => {
-      if (x.isIntersecting) { if (wanted) v.play().catch(() => {}); } else { wanted = !v.paused; v.pause(); }
+      if (x.isIntersecting) { if (wanted && !asked.current) v.play().catch(() => {}); } else if (!v.paused) { wanted = true; v.pause(); }
     });
     watch.observe(e);
     return () => { watch.disconnect(); cancelAnimationFrame(id); v.removeEventListener("playing", run); v.removeEventListener("pause", stop); v.removeEventListener("seeked", tick); };
-  }, [start, square]);
+  }, []);
 
-  const toggle = () => {
-    const v = video.current!;
-    if (!v.src) { v.src = SHAPES[square || root.current!.clientWidth < 800 ? "tall" : "wide"].file + ".mp4"; }
-    if (v.paused) v.play().catch(() => {}); else v.pause();
-  };
+  const toggle = () => { const v = video.current!; asked.current = !v.paused; if (v.paused) v.play().catch(() => {}); else v.pause(); };
   const number = new Intl.NumberFormat(locale === "sv" ? "sv-SE" : "en-IE", { minimumFractionDigits: 2 }).format(sampleTotals().total / 100);
   const total = locale === "sv" ? `${number} kr` : `SEK ${number}`;
 
   return (
-    <div className={square ? "film square" : "film"} ref={root} role="group" aria-label={t("label")}>
+    <div className="film" ref={root} role="group" aria-label={t("label")}>
       <picture>
-        {!square && <source media="(min-width: 800px)" srcSet="/film/order-wide.webp" />}
+        <source media="(min-width: 800px) and (prefers-reduced-motion: reduce)" srcSet="/film/order-wide-end.webp" />
+        <source media="(prefers-reduced-motion: reduce)" srcSet="/film/order-tall-end.webp" />
+        <source media="(min-width: 800px)" srcSet="/film/order-wide.webp" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/film/order-tall.webp" alt="" width={720} height={720} fetchPriority="high" />
       </picture>

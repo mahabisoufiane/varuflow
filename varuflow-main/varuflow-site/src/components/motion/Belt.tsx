@@ -2,7 +2,7 @@
 
 /* A conveyor belt between two sections. It is the page's own scrolling that drives it, and what is on it can be poked. */
 import { useEffect, useRef } from "react";
-import { burst, calm } from "./burst";
+import { calm } from "./calm";
 
 const GOODS: [string, number][] = [["sun0", 104], ["kraft0", 86], ["white0", 112], ["kraft0", 124], ["sun0", 78], ["kraft0", 100], ["white0", 82]];
 
@@ -24,7 +24,7 @@ export function Belt() {
   }, []);
   const poke = (event: React.PointerEvent<HTMLSpanElement>) => {
     const e = event.currentTarget; if (calm()) return;
-    e.classList.remove("hop"); void e.offsetWidth; e.classList.add("hop"); burst(event.clientX, event.clientY, 6);
+    e.classList.remove("hop"); void e.offsetWidth; e.classList.add("hop");
   };
   return (
     <div className="belt" ref={root} aria-hidden="true">

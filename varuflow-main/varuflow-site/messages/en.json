@@ -138,20 +138,34 @@
     "company": "Company",
     "email": "Email",
     "size": "Company size",
-    "sizePlaceholder": "Select size",
-    "message": "What would you like to see? (optional)",
+    "message": "What do you want to see? (optional)",
     "submit": "Send request",
     "submitting": "Sending…",
     "success": "Thanks! We'll get back to you within one business day.",
     "error": "We could not send your request. Please try again in a moment.",
-    "invalid": "Please check your name, company and email address.",
     "metaTitle": "Book a demo",
     "metaDescription": "Book a 30-minute Varuflow demo: inventory, invoicing and AI in one platform for Nordic wholesalers.",
     "close": "Close",
-    "privacy": "Privacy policy"
+    "privacy": "Privacy policy",
+    "nameProblem": {
+      "missing": "Enter your name",
+      "wrong": "Enter your name"
+    },
+    "companyProblem": {
+      "missing": "Enter your company name",
+      "wrong": "Enter your company name"
+    },
+    "emailProblem": {
+      "missing": "Enter your email address",
+      "wrong": "That address does not look right, for example name@company.com"
+    },
+    "sizeProblem": {
+      "missing": "Choose how many you are",
+      "wrong": "Choose how many you are"
+    }
   },
   "consent": {
-    "text": "We'd like to use anonymous analytics to improve this site. No tracking until you accept.",
+    "text": "May we count visits anonymously? No tracking cookies without your yes.",
     "accept": "Accept",
     "decline": "Decline",
     "label": "Cookies"

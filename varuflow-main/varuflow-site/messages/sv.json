@@ -138,20 +138,34 @@
     "company": "Företag",
     "email": "E-post",
     "size": "Antal anställda",
-    "sizePlaceholder": "Välj storlek",
     "message": "Vad vill du se? (valfritt)",
     "submit": "Skicka förfrågan",
     "submitting": "Skickar…",
     "success": "Tack! Vi hör av oss inom en arbetsdag.",
     "error": "Vi kunde inte skicka din förfrågan. Försök igen om en liten stund.",
-    "invalid": "Kontrollera namn, företag och e-postadress.",
     "metaTitle": "Boka en demo",
     "metaDescription": "Boka en 30-minuters demo av Varuflow: lager, fakturering och AI i en plattform för nordiska grossister.",
     "close": "Stäng",
-    "privacy": "Integritetspolicy"
+    "privacy": "Integritetspolicy",
+    "nameProblem": {
+      "missing": "Skriv ditt namn",
+      "wrong": "Skriv ditt namn"
+    },
+    "companyProblem": {
+      "missing": "Skriv företagets namn",
+      "wrong": "Skriv företagets namn"
+    },
+    "emailProblem": {
+      "missing": "Skriv din e-postadress",
+      "wrong": "Adressen ser inte rätt ut, till exempel namn@foretag.se"
+    },
+    "sizeProblem": {
+      "missing": "Välj hur många ni är",
+      "wrong": "Välj hur många ni är"
+    }
   },
   "consent": {
-    "text": "Vi vill använda anonym analys för att förbättra sajten. Inga spårningscookies förrän du godkänner.",
+    "text": "Får vi räkna besök anonymt? Inga spårningskakor utan ditt ja.",
     "accept": "Godkänn",
     "decline": "Avböj",
     "label": "Kakor"

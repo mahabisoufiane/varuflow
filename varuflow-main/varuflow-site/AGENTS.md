@@ -31,6 +31,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
   (`data-run`), throws cartons at a press and pushes the next page in; `Words` puts titles down; `Belt` is driven by the
   scroll. The finished state is always the plain CSS state, so nothing is hidden without JavaScript. Anything that runs by itself
   for more than five seconds has a pause button and stops off screen. With "reduce motion" all of it stands still.
+- **Nothing from the browser itself is seen**: no default bubbles, drop-downs, buttons or focus rings. Messages are ours, in the
+  page's language, under their own field, and say what to do.
+- **Before anything is shown to the owner**: every changed page on a phone (393 px, phone set to English) and at 1440, each
+  button pressed, forms sent empty, wrong, failing and right, film frames looked at in full size. A fault seen is fixed or told.
 - **Test**: `npm run build && npm start`, then `node test/site.spec.mjs`.
 - **i18n**: next-intl with `/sv` (default) and `/en`, `[locale]` segment,
   `localePrefix: "always"`. Use `Link`/`useRouter` from `@/i18n/navigation`,

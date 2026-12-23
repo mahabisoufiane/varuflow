@@ -127,24 +127,24 @@ const name = process.env.BROWSER ?? "chromium";
     // Each small picture plays when it is seen.
     await page.locator(".ledger .scene").first().scrollIntoViewIfNeeded(); await page.waitForFunction(() => document.querySelector(".ledger .scene").hasAttribute("data-run"));
     assert.equal(await page.locator(".ledger .scene").count(), 6);
-    await page.goto(base + "/sv/modules/inventory"); await page.waitForFunction(() => document.querySelector(".scene.large").hasAttribute("data-run"), null, { timeout: 2500 }); await page.context().close();
+    await page.goto(base + "/sv/modules/inventory"); await page.waitForFunction(() => document.querySelector(".scene.big").hasAttribute("data-run"), null, { timeout: 2500 }); await page.context().close();
     const calm = await visit({ reducedMotion: "reduce" }); await calm.goto(base + "/sv"); await calm.waitForTimeout(500);
-    assert(await calm.locator(".film video").evaluate((v) => v.paused && !v.src), "it plays although less motion was asked for"); assert(await calm.locator(".film img").evaluate((i) => i.naturalWidth > 0)); await calm.context().close();
+    assert(await calm.locator(".film video").evaluate((v) => v.paused && v.currentTime === 0), "it plays although less motion was asked for"); assert(await calm.locator(".film img").evaluate((i) => i.naturalWidth > 0)); await calm.context().close();
   }
   console.log("the film: passed");
 
-  // The pages answer: a press throws cartons that go away again, the belt follows the scroll, the curtain brings the next page, also
-  // by keyboard and from the menu, and the curtain never stays. With less motion asked for, links just open.
+  // The pages answer: light goes through what is pressed, the belt follows the scroll, and the next page comes, also by keyboard and
+  // from the menu. With less motion asked for, links just open.
   {
     const page = await visit(); await page.goto(base + "/sv"); await page.waitForFunction(() => document.querySelector(".film-play").dataset.playing === "true");
-    await page.locator(".film-play").click(); await page.waitForSelector("canvas.burst"); await page.waitForSelector("canvas.burst", { state: "detached", timeout: 6000 });
+    await page.locator(".try .button.step").click(); await page.waitForSelector(".press-light", { state: "attached" }); await page.waitForSelector(".press-light", { state: "detached", timeout: 4000 });
     const belt = () => page.locator(".belt-goods").first().evaluate((e) => e.style.transform); await page.mouse.wheel(0, 500); await page.waitForTimeout(400); const one = await belt(); await page.mouse.wheel(0, 500); await page.waitForTimeout(300); assert.notEqual(await belt(), one, "the belt stands still");
-    const clear = () => page.waitForFunction(() => !document.querySelector(".wipe")?.matches(":popover-open"), null, { timeout: 5000 });
+    const clear = () => page.waitForFunction(() => !document.documentElement.classList.contains("leaving"), null, { timeout: 5000 });
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.click('.top-links a[href$="/sv/pricing"]'); await page.waitForURL("**/sv/pricing"); await clear();
     await page.locator('.top-links a[href$="/sv/demo"]').focus(); await page.keyboard.press("Enter"); await page.waitForURL("**/sv/demo"); await clear();
     await page.click(".top .menu-button"); await page.click('dialog.menu a[href$="/sv/modules/pos"]'); await page.waitForURL("**/sv/modules/pos"); await clear(); assert(!(await page.locator("dialog.menu").isVisible()));
     await page.goBack(); await page.waitForURL("**/sv/demo"); await clear(); await page.context().close();
-    const quiet = await visit({ reducedMotion: "reduce" }); await quiet.goto(base + "/en"); await quiet.locator(".film-play").click(); assert.equal(await quiet.locator("canvas.burst").count(), 0);
+    const quiet = await visit({ reducedMotion: "reduce" }); await quiet.goto(base + "/en"); await quiet.locator(".film-play").click(); await quiet.waitForFunction(() => document.querySelector(".film").hasAttribute("data-ready") && document.querySelector(".film video").currentTime > 0.2); assert.equal(await quiet.locator(".press-light").count(), 0);
     await quiet.click('.top-links a[href$="/en/pricing"]'); await quiet.waitForURL("**/en/pricing"); await quiet.context().close();
   }
   console.log("pages that answer: passed");
@@ -188,7 +188,7 @@ const name = process.env.BROWSER ?? "chromium";
     for (const open of [async () => page.goto(base + "/sv/demo"), async () => { await page.goto(base + "/sv"); await page.waitForTimeout(800); await page.click(".opening .marquee .button.line"); }]) {
       await open(); const form = page.locator("form:visible");
       await form.locator("button[type=submit]").click(); assert.equal(await page.locator(".form-done").count(), 0, "an empty form was sent");
-      await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size]").selectOption("6-20");
+      await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size][value='6-20']").check();
       await form.locator("button[type=submit]").click(); await page.waitForSelector(".form-done");
     }
     assert.equal(sent.length, 2); assert.equal(sent[1].company, "Test AB"); await page.context().close();
@@ -203,9 +203,14 @@ const name = process.env.BROWSER ?? "chromium";
     const colours = await page.locator(".end dialog h2").evaluate((h) => [getComputedStyle(h).color, getComputedStyle(h.closest("dialog")).backgroundColor]);
     assert.notEqual(colours[0], "rgb(255, 255, 255)", `white title on ${colours[1]}`);
     const form = page.locator("form:visible");
-    await form.locator("[name=name]").fill("   "); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size]").selectOption("6-20");
+    await form.locator("[name=name]").fill("   "); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size][value='6-20']").check();
     await form.locator("button[type=submit]").click();
-    assert.match(await form.locator(".form-error").textContent(), /check/i); await page.context().close();
+    assert.match(await form.locator(".field-problem").innerText(), /Enter your name/); assert.equal(await form.locator("[name=name]").evaluate((e) => document.activeElement === e && e.getAttribute("aria-invalid")), "true");
+    await form.locator("[name=name]").fill("Test Person"); assert.equal(await form.locator(".field-problem").count(), 0, "the message stays although the field is right");
+    // Everything empty: every field says so itself, in the page's language, and the browser says nothing.
+    await page.goto(base + "/sv/demo"); await page.locator("form:visible button[type=submit]").click(); assert.equal(await page.locator("form").first().evaluate((f) => f.noValidate), true);
+    assert.deepEqual(await page.locator(".field-problem").allInnerTexts(), ["Skriv ditt namn", "Skriv företagets namn", "Skriv din e-postadress", "Välj hur många ni är"]);
+    await page.locator("form:visible [name=email]").fill("anna@foretag"); assert.match((await page.locator(".field-problem").allInnerTexts()).join(), /ser inte rätt ut/); await page.context().close();
     console.log("dialog title and invalid fields: passed");
   }
 
@@ -215,7 +220,7 @@ const name = process.env.BROWSER ?? "chromium";
     // Sent: the thank-you has the focus and is on screen. The privacy policy is a step from the send button.
     await phone.goto(base + "/en/demo"); const form = phone.locator("form:visible");
     assert.equal(await form.locator('.send a[href="/en/legal/privacy"]').count(), 1);
-    await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size]").selectOption("6-20");
+    await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size][value='6-20']").check();
     await form.locator("button[type=submit]").click(); await phone.waitForSelector(".form-done");
     assert(await phone.locator(".form-done").evaluate((e) => { const r = e.getBoundingClientRect(); return document.activeElement === e && r.top >= 70 && r.bottom <= innerHeight; }), "the thank-you has no focus or is off screen");
     // The comparison keeps its column names under the top bar, and does not repeat the limits of the plan blocks.
@@ -248,7 +253,7 @@ const name = process.env.BROWSER ?? "chromium";
   {
     const page = await visit(); await page.route("**/api/lead", (r) => r.abort()); await page.goto(base + "/en/demo");
     const before = errors.length; const form = page.locator("form:visible");
-    await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size]").selectOption("6-20");
+    await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size][value='6-20']").check();
     await form.locator("button[type=submit]").click(); await page.waitForSelector(".form-error");
     assert.equal(await form.locator("[name=company]").inputValue(), "Test AB");
     errors.splice(before); await page.context().close(); // the browser logs the refused request itself
