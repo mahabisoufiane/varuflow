@@ -144,6 +144,19 @@ def _sales_sources(org_id: uuid.UUID, from_date: date, to_date: date) -> list[tu
                  deposit.id == final.parent_invoice_id, deposit.org_id == org_id,
                  deposit.invoice_type == "deposit", deposit.status != InvoiceStatus.DRAFT,
              ).exists()]),
+        # …except what was credited on it before the final invoice was made: that was never taken off.
+        ("DEPOSIT_CREDIT", 1, CreditNoteLine, (final, select(CreditNote.id).where(
+            CreditNote.id == CreditNoteLine.credit_note_id,
+            CreditNote.org_id == org_id,
+            CreditNote.status == CreditNoteStatus.ISSUED,
+            CreditNote.invoice_id == final.parent_invoice_id,
+            CreditNote.issued_at <= final.created_at,
+        ).correlate(CreditNoteLine, final).exists()),
+         final.issue_date, final.invoice_number, final.exchange_rate, [
+             final.org_id == org_id,
+             final.invoice_type == "final",
+             final.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
+             final.issue_date.between(from_date, to_date)]),
         ("POS", 1, PosSaleItem, till, sold, PosSale.sale_number, PosSale.exchange_rate,
          [*till_where, sold.between(from_date, to_date)]),
         ("POS_REFUND", -1, PosSaleItem, till, refunded, PosSale.sale_number, PosSale.exchange_rate,

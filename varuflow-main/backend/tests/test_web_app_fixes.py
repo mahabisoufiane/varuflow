@@ -92,7 +92,8 @@ def _stripe(monkeypatch, subs: dict):
 @pytest.mark.asyncio
 async def test_pause_and_resume_reach_stripe(monkeypatch):
     sb, calls = _stripe(monkeypatch, {"sub_1": {"status": "active", "current_period_start": int((NOW - timedelta(days=9)).timestamp())}})
-    o = org(OrgPlan.PRO, stripe_subscription_id="sub_1", stripe_customer_id="cus_1", paused_at=NOW)
+    o = org(OrgPlan.PRO, stripe_subscription_id="sub_1", stripe_customer_id="cus_1", paused_at=NOW,
+            pause_ends_at=NOW + timedelta(days=30))
     until = NOW + timedelta(days=30)
     await sb.pause_charging(o, until)
     await sb.resume_charging(o)
@@ -106,8 +107,14 @@ async def test_pause_and_resume_reach_stripe(monkeypatch):
 async def test_a_pause_over_the_renewal_is_no_free_month(monkeypatch):
     item = {"current_period_start": int((NOW + timedelta(hours=5)).timestamp())}  # where newer Stripe versions keep it
     sb, calls = _stripe(monkeypatch, {"sub_1": {"status": "active", "items": {"data": [item]}}})
-    await sb.resume_charging(org(OrgPlan.PRO, stripe_subscription_id="sub_1", stripe_customer_id="cus_1", paused_at=NOW))
-    assert calls == [("sub_1", {"pause_collection": "", "billing_cycle_anchor": "now", "proration_behavior": "none"})]
+    paused = {"stripe_subscription_id": "sub_1", "stripe_customer_id": "cus_1", "paused_at": NOW}
+    await sb.resume_charging(org(OrgPlan.PRO, **paused, pause_ends_at=NOW + timedelta(hours=9)))
+    assert calls == [("sub_1", {"pause_collection": "", "billing_cycle_anchor": "now", "proration_behavior": "none",
+                                "idempotency_key": f"resume-sub_1-{int(NOW.timestamp())}"})]
+    # The pause ended before the renewal: Stripe has charged that period, so no second one starts.
+    calls.clear()
+    await sb.resume_charging(org(OrgPlan.PRO, **paused, pause_ends_at=NOW + timedelta(hours=2)))
+    assert calls == [("sub_1", {"pause_collection": ""})]
 
 
 @pytest.mark.asyncio
@@ -239,3 +246,30 @@ async def test_unverified_payment_callbacks_are_refused(module):
     with pytest.raises(HTTPException) as e:
         await m.payment_webhook("klarna", None, None)
     assert e.value.status_code == 501
+
+
+def test_a_bank_debit_that_arrives_later_is_booked():
+    from app.services.stripe_events import is_invoice_payment
+
+    session = {"mode": "payment", "metadata": {"invoice_id": "i", "org_id": "o"}}
+    for kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        assert is_invoice_payment({"type": kind, "data": {"object": session}})
+    assert not is_invoice_payment({"type": "checkout.session.async_payment_failed", "data": {"object": session}})
+
+
+@pytest.mark.parametrize("source", ["invoices", "customers", "expenses", "products"])
+def test_report_filters_get_the_right_type(source):
+    from datetime import date
+
+    from app.features.analytics.bi import _ALLOWED_SOURCES, _build_report_sql
+
+    src = _ALLOWED_SOURCES[source]
+    config = {"group_by": [src["fields"][0]], "filters": [
+        {"field": src["numeric_fields"][0], "op": ">", "value": "1 000,50"},
+        {"field": src["date_fields"][0], "op": ">=", "value": "2026-01-31"},
+    ]}
+    _, params = _build_report_sql(source, config, "org")
+    assert params["p0"] == D("1000.50") and params["p1"] == date(2026, 1, 31)
+    config["filters"][0]["value"] = "many"
+    with pytest.raises(HTTPException):
+        _build_report_sql(source, config, "org")

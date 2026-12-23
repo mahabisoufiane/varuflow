@@ -34,6 +34,8 @@ from app.middleware.auth import get_current_member
 from app.features.invoicing.models import Invoice, InvoiceStatus
 from app.features.mobile.mobile_field import StripeTerminalSession
 from app.middleware.plan_check import require_module
+from app.services.invoice_balance import invoice_due
+from app.services.stripe_events import book_card_money, close_payment_link
 
 router = APIRouter(prefix="/api/mobile/terminal", tags=["mobile_terminal"], dependencies=[Depends(require_module("pos"))])
 log = logging.getLogger(__name__)
@@ -142,8 +144,14 @@ async def create_terminal_payment(
             inv_row = await db.execute(
                 select(Invoice).where(Invoice.id == body.invoice_id, Invoice.org_id == org_id)
             )
-            if not inv_row.scalar_one_or_none():
+            inv = inv_row.scalar_one_or_none()
+            if not inv or inv.status == InvoiceStatus.DRAFT:
                 raise HTTPException(status_code=404, detail="Invoice not found")
+            if body.currency.upper() != inv.currency:
+                raise HTTPException(status_code=422, detail=f"This invoice is in {inv.currency}")
+            due = await invoice_due(db, inv)
+            if body.amount > due:
+                raise HTTPException(status_code=422, detail=f"Only {max(due, Decimal('0'))} {inv.currency} is left to pay")
 
         if body.reader_id and not await _own_readers(db, org_id, [stripe.terminal.Reader.retrieve(body.reader_id)]):
             raise HTTPException(status_code=404, detail="Card reader not found")
@@ -216,12 +224,16 @@ async def capture_payment(
         session.status = "succeeded" if pi.status == "succeeded" else "processing"
         session.stripe_response = {"status": pi.status, "id": pi.id}
 
-        # Mark corresponding invoice paid
+        # Record the money, and close the invoice only when nothing is left to pay.
         if session.invoice_id and session.status == "succeeded":
-            inv_row = await db.execute(select(Invoice).where(Invoice.id == session.invoice_id))
-            invoice = inv_row.scalar_one_or_none()
-            if invoice and invoice.status != InvoiceStatus.PAID:
-                invoice.status = InvoiceStatus.PAID
+            invoice = await db.scalar(
+                select(Invoice).where(Invoice.id == session.invoice_id, Invoice.org_id == org_id).with_for_update()
+            )
+            if invoice:
+                await book_card_money(
+                    db, invoice, amount=session.amount, currency=session.currency, reference=f"stripe:{pi.id}"
+                )
+                close_payment_link(invoice)
 
         await db.commit()
         await db.refresh(session)

@@ -248,8 +248,8 @@ async def complete_booking(
         org_id = _org_id(ctx)
         result = await db.execute(
             text(
-                "UPDATE bookings SET status = 'completed', updated_at = NOW() "
-                "WHERE id = :id AND org_id = :org_id AND deleted_at IS NULL "
+                "UPDATE appointments SET status = 'completed', updated_at = NOW() "
+                "WHERE id = :id AND org_id = :org_id AND status NOT IN ('cancelled', 'no_show') "
                 "RETURNING id"
             ),
             {"id": str(booking_id), "org_id": str(org_id)},

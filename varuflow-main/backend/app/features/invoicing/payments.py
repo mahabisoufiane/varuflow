@@ -32,6 +32,7 @@ from .schemas import (
 
 from app.services.invoice_balance import amount_due, invoice_due, settled_by_invoice
 
+from app.services.local_time import local_today
 from app.services.stripe_events import close_payment_link
 
 from ._shared import (
@@ -109,7 +110,7 @@ async def record_payment(
     # happened yet (analytics exports and reconciliations will then
     # disagree with the cashbook), and a pre-issue payment date breaks
     # the chronology required by Swedish bokföringslagen 5 kap. 6 §.
-    today = date.today()
+    today = local_today()
     if body.payment_date > today:
         raise HTTPException(
             status_code=422,
@@ -165,7 +166,7 @@ async def aging_report(
     db: AsyncSession = Depends(get_db),
 ):
     org_id = _org(ctx)
-    today = date.today()
+    today = local_today()
 
     # Cap the report at a sane upper bound so a tenant with tens of thousands
     # of outstanding invoices cannot OOM the API process.
@@ -264,7 +265,7 @@ async def list_installment_plans(
             plan["paid_count"] += 1
         elif plan["next_due_date"] is None:
             plan["next_due_date"] = part.due_date
-    today = date.today()
+    today = local_today()
     for plan in plans.values():
         due = plan["next_due_date"]
         plan["status"] = "completed" if due is None else "overdue" if due < today else "active"

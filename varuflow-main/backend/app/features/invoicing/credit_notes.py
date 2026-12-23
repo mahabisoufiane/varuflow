@@ -43,7 +43,7 @@ from app.features.auth.organization import Organization
 from app.services import credit_note as svc_70
 from app.services.audit import log_action
 from app.services.stripe_events import close_payment_link
-from app.services.invoice_balance import close_if_settled, payable, reopen_after_void
+from app.services.invoice_balance import close_if_settled, payable, reopen
 from app.middleware.plan_check import require_module
 
 router = APIRouter(prefix="/api/credit-notes", tags=["credit-notes"], dependencies=[Depends(require_module("invoicing"))])
@@ -481,7 +481,9 @@ async def issue_credit_note(
     await db.execute(
         select(Organization.id)
         .where(Organization.id == member.org_id)
-        .with_for_update()
+        # key_share: a payment that is being saved needs only the key of this row, and must not wait
+        # for us while we wait for its invoice.
+        .with_for_update(key_share=True)
     )
 
     row = await _load(
@@ -537,7 +539,7 @@ async def issue_credit_note(
     await db.flush()
     if row.invoice_id is not None:
         # Fully credited: nothing left to pay, so no more reminders.
-        await close_if_settled(db, inv)
+        row.closed_invoice = await close_if_settled(db, inv)
         close_payment_link(inv)
     await log_action(
         db,
@@ -587,10 +589,10 @@ async def void_credit_note(
     row.void_reason = reason
 
     await db.flush()
-    if row.invoice_id is not None and prev_status == CreditNoteStatus.ISSUED:
+    if row.invoice_id is not None and row.closed_invoice:
         inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
         if inv is not None and inv.org_id == member.org_id:
-            await reopen_after_void(db, inv, row.total)
+            await reopen(db, inv)
     await log_action(
         db,
         action="creditnote.voided",

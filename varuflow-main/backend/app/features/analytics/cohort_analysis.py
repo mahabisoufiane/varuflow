@@ -34,17 +34,7 @@ async def _build_cohort(
       - matrix: {cohort_month: {month_offset: value}}
       - avg_ltv_curve: [sum_at_offset_0, sum_at_offset_1, ...]
     """
-    # Step 1: find each customer's first invoice month (cohort assignment)
-    first_invoice_q = (
-        select(
-            Invoice.customer_id,
-            func.date_trunc("month", func.min(Invoice.issue_date)).label("cohort_month"),
-        )
-        .where(Invoice.org_id == org_id, Invoice.status.in_(["paid", "sent", "overdue", "draft"]))
-        .group_by(Invoice.customer_id)
-    )
-
-    # Step 2: for each invoice, determine month_offset from customer cohort
+    # For each invoice: the months between the customer's first invoice and this one
     sql = text("""
         WITH cohorts AS (
             SELECT customer_id, date_trunc('month', MIN(issue_date)) AS cohort_month
@@ -56,7 +46,8 @@ async def _build_cohort(
             SELECT
                 c.cohort_month,
                 date_trunc('month', i.issue_date) AS activity_month,
-                EXTRACT(epoch FROM date_trunc('month', i.issue_date) - c.cohort_month)::int / 2592000 AS month_offset,
+                (EXTRACT(YEAR FROM i.issue_date) - EXTRACT(YEAR FROM c.cohort_month)) * 12
+                    + EXTRACT(MONTH FROM i.issue_date) - EXTRACT(MONTH FROM c.cohort_month) AS month_offset,
                 i.customer_id,
                 i.total_sek,
                 i.id AS invoice_id
@@ -82,15 +73,6 @@ async def _build_cohort(
     size_sql = text("""
         SELECT TO_CHAR(date_trunc('month', first_date), 'YYYY-MM') AS cohort,
                COUNT(DISTINCT customer_id) AS cohort_size
-        FROM invoices
-        WHERE org_id = :org_id AND status != 'DRAFT'
-        GROUP BY date_trunc('month', issue_date)
-        HAVING date_trunc('month', MIN(issue_date)) = date_trunc('month', issue_date)
-    """)
-    # Simpler: use the first_invoice aggregation
-    size_sql2 = text("""
-        SELECT TO_CHAR(date_trunc('month', first_date), 'YYYY-MM') AS cohort,
-               COUNT(DISTINCT customer_id) AS cohort_size
         FROM (
             SELECT customer_id, MIN(issue_date) AS first_date
             FROM invoices WHERE org_id = :org_id AND status != 'DRAFT'
@@ -98,7 +80,7 @@ async def _build_cohort(
         ) sub
         GROUP BY date_trunc('month', first_date)
     """)
-    size_result = await db.execute(size_sql2, {"org_id": str(org_id)})
+    size_result = await db.execute(size_sql, {"org_id": str(org_id)})
     cohort_sizes = {r["cohort"]: r["cohort_size"] for r in size_result.mappings().all()}
 
     # Build matrix

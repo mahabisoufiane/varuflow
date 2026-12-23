@@ -173,7 +173,15 @@ async def invite_member(
         .select_from(OrganizationMember)
         .where(OrganizationMember.org_id == member.org_id)
     )
-    enforce_limit(limit_key(org), RESOURCE_USERS, current_count or 0)
+    try:
+        enforce_limit(limit_key(org), RESOURCE_USERS, current_count or 0)
+    except HTTPException:
+        # The team is full, but a new link for somebody who is on it already takes no place.
+        ids = (await db.scalars(
+            select(OrganizationMember.user_id).where(OrganizationMember.org_id == member.org_id)
+        )).all()
+        if body.email.lower() not in {(e or "").lower() for e in await asyncio.gather(*map(_email_of, ids[:50]))}:
+            raise
 
     # ── Invite through Supabase: it creates the account and mails the link ────
     # The link opens the page where the person chooses a password. Creating the

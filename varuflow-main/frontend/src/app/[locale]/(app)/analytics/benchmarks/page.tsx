@@ -72,7 +72,7 @@ export default function BenchmarksPage() {
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Benchmark Comparisons</h1>
-        <p className="mt-1 text-sm text-gray-500">Your KPIs vs industry averages — see where you stand.</p>
+        <p className="mt-1 text-sm text-gray-500">Your KPIs next to rough values for your sector.</p>
       </div>
 
       {/* Sector picker */}
@@ -115,7 +115,7 @@ export default function BenchmarksPage() {
                     <p className="text-xl font-bold text-blue-600">
                       {m.industry_value != null ? `${m.industry_value}${m.unit}` : "—"}
                     </p>
-                    <p className="text-xs text-gray-500">Industry avg</p>
+                    <p className="text-xs text-gray-500">Rough value</p>
                   </div>
                 </div>
               </div>
@@ -123,7 +123,7 @@ export default function BenchmarksPage() {
           </div>
 
           <p className="text-[11px] text-gray-400">
-            Source: {data.source}. Benchmarks are indicative averages for the Nordic region.
+            {data.source}. Use them to get an idea, not to decide.
             Your values are computed from your last 12 months of data in Varuflow.
           </p>
         </>

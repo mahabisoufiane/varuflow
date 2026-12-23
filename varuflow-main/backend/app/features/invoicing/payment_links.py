@@ -123,8 +123,6 @@ async def create_payment_link(
                     # can surface "awaiting confirmation" instead of a
                     # "pay now" button. Persist the marker so later
                     # clicks short-circuit without another Stripe call.
-                    inv.stripe_payment_link_status = "paid"
-                    await db.commit()
                     return PaymentLinkOut(url=inv.stripe_payment_link_url, status="paid")
                 # Otherwise the session is "expired" (or an unknown state);
                 # mark it and fall through to create a new session below.

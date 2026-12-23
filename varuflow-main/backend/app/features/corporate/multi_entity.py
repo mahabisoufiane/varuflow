@@ -281,10 +281,10 @@ async def consolidated_report(
 
         # Query invoice revenue per entity
         revenue_q = await db.execute(text("""
-            SELECT org_id::text, COALESCE(SUM(total_amount), 0) as revenue
+            SELECT org_id::text, COALESCE(SUM(total_sek * exchange_rate), 0) as revenue
             FROM invoices
-            WHERE org_id = ANY(:ids::uuid[])
-              AND status IN ('paid', 'sent')
+            WHERE org_id = ANY(CAST(:ids AS uuid[]))
+              AND status != 'DRAFT' AND deleted_at IS NULL
               AND EXTRACT(YEAR FROM issue_date) = :year
               AND EXTRACT(MONTH FROM issue_date) = :month
             GROUP BY org_id

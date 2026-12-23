@@ -134,7 +134,7 @@ async def churn_overview(
 
         explicit_list = [
             {
-                "id": str(r.id), "name": r.name, "email": r.email or "",
+                "id": str(r.id), "name": r.company_name, "email": r.email or "",
                 "churned_at": r.churned_at.isoformat() if r.churned_at else None,
                 "churn_reason": r.churn_reason,
                 "churn_reason_label": _CHURN_REASON_LABELS.get(r.churn_reason or "", r.churn_reason or "Unknown"),
@@ -147,7 +147,7 @@ async def churn_overview(
         ]
         implicit_list = [
             {
-                "id": str(r.id), "name": r.name, "email": r.email or "",
+                "id": str(r.id), "name": r.company_name, "email": r.email or "",
                 "churned_at": None,
                 "churn_reason": None,
                 "churn_score": float(r.churn_score) if r.churn_score else None,
@@ -216,7 +216,7 @@ async def mark_churned(
             UPDATE customers
             SET churned_at = :churned_at, churn_reason = :reason, is_active = false
             WHERE id = :id AND org_id = :org_id
-            RETURNING id, name
+            RETURNING id, company_name
         """), {
             "churned_at": churned_at, "reason": body.churn_reason,
             "id": body.customer_id, "org_id": org_id,
@@ -225,7 +225,7 @@ async def mark_churned(
         if not row:
             raise HTTPException(status_code=404, detail="Customer not found")
         await db.commit()
-        return {"id": str(row.id), "name": row.name, "churned_at": churned_at.isoformat()}
+        return {"id": str(row.id), "name": row.company_name, "churned_at": churned_at.isoformat()}
     except HTTPException:
         raise
     except Exception as e:
@@ -246,13 +246,13 @@ async def unmark_churned(
             UPDATE customers
             SET churned_at = NULL, churn_reason = NULL, is_active = true
             WHERE id = :id AND org_id = :org_id
-            RETURNING id, name
+            RETURNING id, company_name
         """), {"id": customer_id, "org_id": org_id})
         row = result.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Customer not found")
         await db.commit()
-        return {"id": str(row.id), "name": row.name, "reactivated": True}
+        return {"id": str(row.id), "name": row.company_name, "reactivated": True}
     except HTTPException:
         raise
     except Exception as e:
@@ -313,7 +313,7 @@ async def churn_risk_scores(
                 rev_drop = max(0, (float(r.rev_prev_12m) - float(r.rev_l12m)) / float(r.rev_prev_12m) * 20)
             score = round(min(100, recency_score + freq_drop + rev_drop), 1)
             results.append({
-                "id": str(r.id), "name": r.name, "email": r.email or "",
+                "id": str(r.id), "name": r.company_name, "email": r.email or "",
                 "churn_score": score,
                 "days_inactive": days,
                 "invoices_l12m": r.invoices_l12m,

@@ -211,14 +211,6 @@ async def create_checkout_session(
         )
 
     try:
-        # Re-use the existing Stripe customer when the org has one (e.g. a
-        # previous subscription was cancelled and the owner is now re-
-        # subscribing). Passing `customer_email` instead would make Stripe
-        # mint a *new* customer record every time, fragmenting billing
-        # history, orphaning the old card/tax/address on file, and leaving
-        # duplicate PII rows on Stripe that webhooks can no longer match
-        # back to this org. Only fall back to `customer_email` on the very
-        # first checkout (no stripe_customer_id on record).
         checkout_kwargs: dict = {
             "mode": "subscription",
             "line_items": [{"price": price_id, "quantity": 1}],
@@ -226,12 +218,17 @@ async def create_checkout_session(
             "success_url": f"{settings.PORTAL_BASE_URL}/settings?upgraded=1",
             "cancel_url": f"{settings.PORTAL_BASE_URL}/settings",
         }
-        if org.stripe_customer_id:
-            checkout_kwargs["customer"] = org.stripe_customer_id
-        else:
-            email = current_user.get("email")
-            if email:
-                checkout_kwargs["customer_email"] = email
+        if not org.stripe_customer_id:
+            # Known before the first purchase, so a second checkout in another tab finds the first one.
+            customer = stripe.Customer.create(
+                email=current_user.get("email") or None,
+                name=org.name,
+                metadata={"org_id": str(org_id)},
+                idempotency_key=f"customer-{org_id}",
+            )
+            org.stripe_customer_id = customer.id
+            await db.commit()
+        checkout_kwargs["customer"] = org.stripe_customer_id
         session = stripe.checkout.Session.create(**checkout_kwargs)
     except HTTPException:
         raise
@@ -332,6 +329,18 @@ async def stripe_webhook(
             if org_id:
                 org = await db.get(Organization, uuid.UUID(org_id))
                 if org:
+                    old_id, new_id = org.stripe_subscription_id, session_obj.get("subscription")
+                    if old_id and new_id and old_id != new_id and await live_status(old_id) in ("active", "trialing", "past_due"):
+                        # Two checkouts were finished. Keep both numbers on record: one must be refunded by hand.
+                        log.error("org %s has two live subscriptions: %s and %s", org.id, old_id, new_id)
+                        await log_action(
+                            db,
+                            action="billing.duplicate_subscription",
+                            org_id=org.id,
+                            target_type="organization",
+                            target_id=str(org.id),
+                            extra={"kept": new_id, "to_cancel": old_id},
+                        )
                     _give_paid_plan(
                         org,
                         subscription_id=session_obj.get("subscription"),
@@ -628,7 +637,6 @@ async def pause_subscription(
             actor_user_id=member.user_id,
         )
         db.add(pause_row)
-        await db.commit()
         await log_action(
             db,
             action="billing.pause",
@@ -637,6 +645,7 @@ async def pause_subscription(
             target_id=str(org_id),
             extra={"days": body.days, "reason": body.reason},
         )
+        await db.commit()
         return {"ok": True, "resume_at": scheduled_resume.isoformat()}
     except HTTPException:
         raise
@@ -682,7 +691,6 @@ async def resume_subscription(
         if active_row:
             active_row.ended_at = now
             active_row.resume_reason = "manual"
-        await db.commit()
         await log_action(
             db,
             action="billing.resume",
@@ -691,6 +699,7 @@ async def resume_subscription(
             target_id=str(org_id),
             extra={},
         )
+        await db.commit()
         return {"ok": True}
     except HTTPException:
         raise

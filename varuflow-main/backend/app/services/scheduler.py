@@ -1430,12 +1430,16 @@ async def _subscription_pause_sweep() -> None:
         result = await db.execute(
             select(Organization).where(Organization.is_paused.is_(True))
         )
-        orgs = result.scalars().all()
+        # One organisation at a time: loaded, changed and saved by itself, so that a failure
+        # with one neither undoes nor repeats what was done at Stripe for another.
+        org_ids = [o.id for o in result.scalars().all()]
         resumed = 0
         reminded = 0
-        for org in orgs:
+        for org_id in org_ids:
             try:
-                if org.pause_ends_at is None:
+                org = await db.get(Organization, org_id, with_for_update=True, populate_existing=True)
+                if org is None or not org.is_paused or org.pause_ends_at is None:
+                    await db.commit()
                     continue
 
                 # Auto-resume if past the window.
@@ -1459,6 +1463,7 @@ async def _subscription_pause_sweep() -> None:
                     org.paused_at = None
                     org.pause_ends_at = None
                     org.pause_reminder_sent_at = None
+                    await db.commit()
                     resumed += 1
                     continue
 
@@ -1483,12 +1488,13 @@ async def _subscription_pause_sweep() -> None:
                             )
                     org.pause_reminder_sent_at = now
                     reminded += 1
+                await db.commit()
             except Exception:
+                await db.rollback()
                 logger.exception(
-                    "subscription_pause_sweep: failed for org %s", org.id
+                    "subscription_pause_sweep: failed for org %s", org_id
                 )
         if resumed or reminded:
-            await db.commit()
             logger.info(
                 "subscription_pause_sweep resumed=%d reminded=%d",
                 resumed, reminded,

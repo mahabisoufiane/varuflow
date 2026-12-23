@@ -36,8 +36,9 @@ from .schemas import (
     InvoiceSummary,
 )
 from app.services.audit import log_action
-from app.services.invoice_balance import payable
+from app.services.invoice_balance import payable, settled_by_invoice
 from app.services.plan_access import limit_key
+from app.services.stripe_events import close_payment_link
 from app.services.plan_limits import RESOURCE_INVOICES_PER_MONTH
 
 from ._shared import (
@@ -282,7 +283,19 @@ async def create_invoice(
                 )
             )
             if parent_inv and parent_inv.deposit_amount:
-                invoice.deposit_amount = parent_inv.deposit_amount
+                used = await db.scalar(
+                    scoped_select(Invoice, org_id).where(
+                        Invoice.parent_invoice_id == parent_inv.id, Invoice.invoice_type == "final"
+                    ).limit(1)
+                )
+                if used:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"This deposit is already deducted on invoice {used.invoice_number}",
+                    )
+                # What was credited on the deposit is no longer invoiced, so it is not deducted.
+                _, credited = (await settled_by_invoice(db, [parent_inv.id]))[parent_inv.id]
+                invoice.deposit_amount = max(Decimal("0"), parent_inv.deposit_amount - credited)
     db.add(invoice)
     await db.commit()
 
@@ -360,6 +373,8 @@ async def update_invoice_status(
         inv.status == InvoiceStatus.SENT and body.status == InvoiceStatus.OVERDUE
     )
     inv.status = body.status
+    if body.status == InvoiceStatus.PAID:
+        close_payment_link(inv)
     await db.commit()
 
     _, member = ctx

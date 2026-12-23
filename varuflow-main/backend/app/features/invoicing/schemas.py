@@ -7,6 +7,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.base import StrictModel
+from app.services.local_time import local_today
 from .models import InvoiceStatus, PaymentMethod
 
 PositiveDecimal = Annotated[Decimal, Field(gt=0, le=Decimal("1000000"))]
@@ -147,7 +148,7 @@ class InvoiceCreate(StrictModel):
         # that shows up nowhere until that year arrives. Matches the
         # symmetric `payment_date > today` guard already in
         # record_payment.
-        if v > date.today():
+        if v > local_today():
             raise ValueError("issue_date cannot be in the future")
         return v
 

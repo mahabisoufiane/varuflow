@@ -36,8 +36,16 @@ async def _call(fn, *args, **kwargs):
 
 
 async def live_status(subscription_id: str) -> str:
-    """Stripe's word for this subscription now: ``active``, ``past_due``, ``canceled``…"""
-    return (await _call(_stripe().Subscription.retrieve, subscription_id))["status"]
+    """Stripe's word for this subscription now: ``active``, ``past_due``, ``canceled``…
+
+    ``missing`` when Stripe does not know the id, for example one from test mode.
+    """
+    try:
+        return (await _call(_stripe().Subscription.retrieve, subscription_id))["status"]
+    except BillingUnavailable as exc:
+        if getattr(exc.__cause__, "code", None) == "resource_missing":
+            return "missing"
+        raise
 
 
 async def find_subscription_id(org) -> str | None:
@@ -75,14 +83,22 @@ async def resume_charging(org) -> None:
 
     A period that began during the pause was never charged. Then a new period starts today;
     otherwise one day of pause over the renewal date would give a whole month for nothing.
+    A period that began after the pause is charged by Stripe already and is left alone. The
+    idempotency key keeps a second try, after a lost answer, from starting another period.
     """
     sub_id = await find_subscription_id(org)
     if sub_id is None:
         return
     began = _period_start(await _call(_stripe().Subscription.retrieve, sub_id))
     extra = {}
-    if began and org.paused_at and began >= org.paused_at.timestamp():
-        extra = {"billing_cycle_anchor": "now", "proration_behavior": "none"}
+    if began and org.paused_at and org.pause_ends_at and (
+        org.paused_at.timestamp() <= began < org.pause_ends_at.timestamp()
+    ):
+        extra = {
+            "billing_cycle_anchor": "now",
+            "proration_behavior": "none",
+            "idempotency_key": f"resume-{sub_id}-{int(org.paused_at.timestamp())}",
+        }
     cmd = build_resume_command(sub_id)
     await _call(_stripe().Subscription.modify, cmd.subscription_id, pause_collection=cmd.pause_collection or "", **extra)
 

@@ -10,13 +10,16 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.features.analytics.voice_report_query import VoiceReportQuery
 from app.middleware.plan_check import require_module
+from app.features.auth.organization import Organization
+from app.features.invoicing.credit_note import CreditNote, CreditNoteStatus
+from app.services.sales_figures import collected
 
 logger = logging.getLogger(__name__)
 
@@ -94,20 +97,15 @@ async def _execute_query(
     period = intent["period"]
     start, end = _period_bounds(period)
     params = {"org_id": str(org_id), "start": start, "end": end}
+    # The end is midnight after the last day for a finished period, and "now" for a running one.
+    first_day, last_day = start.date(), (end - timedelta(microseconds=1)).date()
+    currency = await db.scalar(select(Organization.base_currency).where(Organization.id == org_id)) or "SEK"
 
     period_label = period.replace("_", " ")
 
     if metric == "revenue":
-        row = await db.execute(
-            text(
-                "SELECT COALESCE(SUM(total_amount), 0) FROM invoices "
-                "WHERE org_id = :org_id AND status = 'paid' "
-                "AND updated_at >= :start AND updated_at < :end AND deleted_at IS NULL"
-            ),
-            params,
-        )
-        val = float(row.scalar() or 0)
-        return f"Revenue {period_label}: {val:.2f} SEK", {"value": val, "unit": "SEK"}
+        val = float(await collected(db, org_id, first_day, last_day))
+        return f"Revenue {period_label}: {val:.2f} {currency}", {"value": val, "unit": currency}
 
     if metric == "invoices":
         row = await db.execute(
@@ -134,16 +132,14 @@ async def _execute_query(
         return f"Unique customers {period_label}: {val}", {"value": val, "unit": "customers"}
 
     if metric == "refunds":
-        row = await db.execute(
-            text(
-                "SELECT COALESCE(SUM(total_amount), 0) FROM invoices "
-                "WHERE org_id = :org_id AND status = 'credit_note' "
-                "AND created_at >= :start AND created_at < :end AND deleted_at IS NULL"
-            ),
-            params,
-        )
-        val = float(row.scalar() or 0)
-        return f"Refunds {period_label}: {val:.2f} SEK", {"value": val, "unit": "SEK"}
+        val = float(await db.scalar(
+            select(func.sum(CreditNote.total)).where(
+                CreditNote.org_id == org_id,
+                CreditNote.status == CreditNoteStatus.ISSUED,
+                CreditNote.issue_date.between(first_day, last_day),
+            )
+        ) or 0)
+        return f"Refunds {period_label}: {val:.2f} {currency}", {"value": val, "unit": currency}
 
     return "Query not recognised", {}
 

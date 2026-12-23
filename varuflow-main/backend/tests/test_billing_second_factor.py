@@ -22,6 +22,7 @@ from app.features.auth.models import AuthUser
 from app.features.auth.organization import Organization, OrganizationMember, OrgPlan, OrgRole
 from app.features.billing import billing
 from app.main import app
+from app.services import subscription_billing
 
 SECRET = "JBSWY3DPEHPK3PXP"
 ROUTES = ["/api/billing/checkout", "/api/billing/portal"]
@@ -32,12 +33,14 @@ async def world(monkeypatch):
     """A FREE org with a Stripe customer, its owner, and faked Stripe + Supabase."""
     session_obj = SimpleNamespace(url="https://stripe.test/s")
     fake = SimpleNamespace(
+        Subscription=SimpleNamespace(list=lambda **kw: {"data": []}),
         checkout=SimpleNamespace(Session=SimpleNamespace(create=lambda **kw: session_obj)),
         billing_portal=SimpleNamespace(Session=SimpleNamespace(create=lambda **kw: session_obj)),
     )
     monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "sk_test_x")
     monkeypatch.setattr(billing.settings, "STRIPE_PRO_PRICE_ID", "price_x")
     monkeypatch.setattr(billing, "_stripe", lambda: fake)
+    monkeypatch.setattr(subscription_billing, "_stripe", lambda: fake)
 
     state = SimpleNamespace(supabase={"status": 200, "factors": []})
 

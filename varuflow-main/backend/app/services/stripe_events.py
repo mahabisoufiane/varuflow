@@ -47,7 +47,8 @@ def is_invoice_payment(event: dict) -> bool:
     """A customer paid an invoice by link. Not a company that buys a plan from us."""
     obj = event["data"]["object"]
     return (
-        event["type"] == "checkout.session.completed"
+        # The second one comes days later, for methods such as a bank debit.
+        event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded")
         and obj.get("mode") == "payment"
         and bool((obj.get("metadata") or {}).get("invoice_id"))
     )
@@ -73,10 +74,20 @@ async def book_invoice_payment(db: AsyncSession, session: dict) -> None:
     if inv is None:
         log.error("stripe invoice payment for an unknown invoice: %s", invoice_id)
         return
-    reference = f"stripe:{session.get('id')}"[:255]
+    await book_card_money(
+        db, inv,
+        amount=Decimal(str(session["amount_total"])) / 100,
+        currency=(session.get("currency") or inv.currency).upper(),
+        reference=f"stripe:{session.get('id')}",
+    )
+    inv.stripe_payment_link_status = "paid"
+
+
+async def book_card_money(db: AsyncSession, inv: Invoice, *, amount: Decimal, currency: str, reference: str) -> None:
+    """One payment row per *reference*. The caller holds the lock on *inv*."""
+    reference = reference[:255]
     if await db.scalar(select(Payment.id).where(Payment.invoice_id == inv.id, Payment.reference == reference).limit(1)):
         return
-    amount = Decimal(str(session["amount_total"])) / 100
     due = await invoice_due(db, inv)
     db.add(Payment(
         org_id=inv.org_id,
@@ -85,14 +96,13 @@ async def book_invoice_payment(db: AsyncSession, session: dict) -> None:
         payment_date=date.today(),
         method=PaymentMethod.CARD,
         reference=reference,
-        currency=(session.get("currency") or inv.currency).upper(),
+        currency=currency,
         exchange_rate=inv.exchange_rate,
     ))
     if amount >= due:
         inv.status = InvoiceStatus.PAID
     if amount > due:
         log.warning("invoice %s was paid %s above what was due", inv.id, amount - max(due, Decimal("0")))
-    inv.stripe_payment_link_status = "paid"
 
 
 def close_payment_link(inv: Invoice) -> None:
