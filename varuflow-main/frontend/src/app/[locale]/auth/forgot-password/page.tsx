@@ -1,145 +1,59 @@
 "use client";
 
-import { createClient } from "@/lib/supabase/client";
-import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { useState } from "react";
-import { useTranslations, useLocale } from "next-intl";
-import { ArrowLeft, ArrowRight, Loader2, Mail, Zap } from "lucide-react";
-import ThemeToggle from "@/components/ui/ThemeToggle";
-
-function LocaleSwitcher() {
-  const pathname = usePathname();
-  const router   = useRouter();
-  const locale   = useLocale();
-  return (
-    <div className="flex items-center gap-1 rounded-lg border p-0.5" style={{ borderColor:"var(--vf-border)" }}>
-      {(["sv","en"] as const).map((l) => (
-        <button key={l} onClick={() => router.replace(pathname,{locale:l})}
-          className="rounded-md px-2.5 py-1 text-xs font-semibold transition-all duration-150"
-          style={{ background:locale===l?"var(--vf-bg-elevated)":"transparent", color:locale===l?"var(--vf-text-primary)":"var(--vf-text-muted)" }}>
-          {l.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { useTranslations } from "next-intl";
+import { createClient } from "@/lib/supabase/client";
+import { AuthDone, AuthError, AuthField, AuthPage, BackToSignIn, GoButton, ResendButton, focusFirst, isEmail, tooSoon, typed } from "@/components/auth/AuthKit";
 
 export default function ForgotPasswordPage() {
   const t = useTranslations();
   const supabase = createClient();
-  const [email, setEmail]     = useState("");
-  const [loading, setLoading] = useState(false);
-  const [sent, setSent]       = useState(false);
-  const [error, setError]     = useState<string|null>(null);
+  const [email, setEmail] = useState(typed.email);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState("");
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  const problem = !email.trim() ? t("auth.noEmail") : isEmail(email) ? "" : t("auth.badEmail");
+  const send = (to: string) => supabase.auth.resetPasswordForEmail(to, { redirectTo: `${location.origin}/en/auth/reset-password` });
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true); setError(null);
+    setTried(true);
+    setError(null);
+    if (!focusFirst(e.currentTarget, { email: problem })) return;
+    setBusy(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${location.origin}/en/auth/reset-password`,
-      });
-      if (error) throw error;
-      setSent(true);
+      const { error } = await send(email.trim());
+      // "Too soon" is only said about addresses that have an account, so the answer is the same as for any other.
+      if (error && !tooSoon(error.message)) setError(t("errors.serverError"));
+      else setSentTo(email.trim());
     } catch {
       setError(t("errors.networkError"));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   }
 
-  if (sent) {
-    return (
-      <div className="flex min-h-screen items-center justify-center px-6 animate-fade-in"
-        style={{ background:"var(--vf-bg-primary)" }}>
-        <div className="absolute top-6 right-6 flex items-center gap-3">
-          <LocaleSwitcher />
-          <ThemeToggle />
-        </div>
-        <div className="w-full max-w-sm space-y-6 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#2563EB]/15 border border-[#2563EB]/20">
-            <Mail className="h-8 w-8 text-[#2563EB]" />
-          </div>
-          <div className="space-y-2">
-            <h2 className="text-2xl font-bold" style={{ color:"var(--vf-text-primary)" }}>
-              {t("auth.resetLinkSentTitle")}
-            </h2>
-            <p className="text-sm leading-relaxed" style={{ color:"var(--vf-text-secondary)" }}>
-              {t("auth.resetLinkSentSubtitle").split("{email}")[0]}
-              <span className="font-semibold" style={{ color:"var(--vf-text-primary)" }}>{email}</span>
-              {t("auth.resetLinkSentSubtitle").split("{email}")[1]}
-            </p>
-          </div>
-          <Link href="/auth/login"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8] transition-colors">
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {t("auth.backToSignIn")}
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-screen items-center justify-center px-6"
-      style={{ background:"var(--vf-bg-primary)" }}>
-      <div className="absolute top-6 right-6 flex items-center gap-3">
-        <LocaleSwitcher />
-        <ThemeToggle />
-      </div>
-
-      <div className="w-full max-w-sm space-y-8 animate-fade-in">
-        {/* Logo */}
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#2563EB] to-[#1D4ED8]">
-            <Zap className="h-4 w-4 text-white" />
-          </div>
-          <span className="text-base font-bold tracking-tight" style={{ color:"var(--vf-text-primary)" }}>Varuflow</span>
+    <AuthPage title={t("auth.forgotPasswordTitle")} lead={t("auth.forgotPasswordSubtitle")}>
+      {sentTo ? (
+        <AuthDone icon="mail" title={t("auth.resetLinkSentTitle")}>
+          <p>{t("auth.resetLinkSentSubtitle", { email: sentTo })}</p>
+          <ResendButton send={() => send(sentTo)} />
+          <BackToSignIn />
+        </AuthDone>
+      ) : (
+        <div className="auth-inner">
+          <form className="auth-form" onSubmit={submit} noValidate>
+            <AuthField name="email" type="email" inputMode="email" autoComplete="email" label={t("auth.email")} value={email} problem={tried ? problem : ""}
+              onChange={(v) => { setEmail(v); typed.email = v; }} />
+            {error && <AuthError>{error}</AuthError>}
+            <GoButton busy={busy}>{t("auth.sendResetLink")}</GoButton>
+          </form>
+          <BackToSignIn />
         </div>
-
-        <Link href="/auth/login"
-          className="inline-flex items-center gap-1.5 text-sm transition-colors"
-          style={{ color:"var(--vf-text-muted)" }}>
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t("auth.backToSignIn")}
-        </Link>
-
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold" style={{ color:"var(--vf-text-primary)" }}>
-            {t("auth.forgotPasswordTitle")}
-          </h2>
-          <p className="text-sm" style={{ color:"var(--vf-text-secondary)" }}>
-            {t("auth.forgotPasswordSubtitle")}
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium" style={{ color:"var(--vf-text-secondary)" }}>
-              {t("auth.email")}
-            </label>
-            <input type="email" autoComplete="email" value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.se" className="vf-input" />
-          </div>
-
-          {error && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-red-500/20 bg-red-500/10 px-3.5 py-3 text-sm text-red-400">
-              <svg className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-.75-11.25a.75.75 0 011.5 0v4.5a.75.75 0 01-1.5 0v-4.5zm.75 7.5a.875.875 0 100-1.75.875.875 0 000 1.75z" clipRule="evenodd" />
-              </svg>
-              <span>{error}</span>
-            </div>
-          )}
-
-          <button type="submit" disabled={loading||!email.trim()} className="vf-btn w-full">
-            {loading
-              ? <Loader2 className="h-4 w-4 animate-spin" />
-              : <><span>{t("auth.sendResetLink")}</span><ArrowRight className="h-4 w-4" /></>
-            }
-          </button>
-        </form>
-      </div>
-    </div>
+      )}
+    </AuthPage>
   );
 }

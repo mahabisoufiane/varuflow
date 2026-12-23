@@ -129,13 +129,11 @@ export default function BankIDButton({ disabled }: { disabled?: boolean }) {
         type="button"
         onClick={begin}
         disabled={disabled || starting}
-        className="flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] text-sm font-medium transition-all hover:bg-white/[0.10] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-        style={{ color: "var(--vf-text-primary)" }}
       >
         {starting ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <i className="auth-turn" />
         ) : (
-          <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#193E8F] text-[10px] font-bold text-white">
+          <span className="auth-bankid" aria-hidden="true">
             B
           </span>
         )}
@@ -147,19 +145,22 @@ export default function BankIDButton({ disabled }: { disabled?: boolean }) {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="bankid-title"
+          onKeyDown={(e) => { if (e.key === "Escape") cancel(); }}
         >
           <div
             className="relative w-full max-w-sm rounded-2xl p-6 text-center"
-            style={{ background: "var(--vf-bg-elevated)", border: "1px solid var(--vf-border)" }}
+            style={{ background: "var(--vf-bg-elevated)", border: "1px solid var(--vf-border)", color: "var(--vf-text-primary)" }}
           >
             <button
+              autoFocus
               onClick={cancel}
               className="absolute right-3 top-3 rounded-full p-1 opacity-60 hover:opacity-100"
               aria-label="Close"
             >
               <X size={18} />
             </button>
-            <h3 className="text-lg font-semibold mb-4">{t("bankid_login")}</h3>
+            <h3 id="bankid-title" className="text-lg font-semibold mb-4">{t("bankid_login")}</h3>
             <p className="text-sm mb-4" style={{ color: "var(--vf-text-muted)" }}>
               {t("bankid_scanning")}
             </p>
