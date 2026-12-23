@@ -261,6 +261,8 @@ def test_a_bank_debit_that_arrives_later_is_booked():
 def test_report_filters_get_the_right_type(source):
     from datetime import date
 
+    from fastapi import HTTPException
+
     from app.features.analytics.bi import _ALLOWED_SOURCES, _build_report_sql
 
     src = _ALLOWED_SOURCES[source]
