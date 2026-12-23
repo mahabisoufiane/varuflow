@@ -14,12 +14,18 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `headers()` are Promises — always `await` (or `use()`) them.
 - **proxy.ts, not middleware.ts** (the middleware convention is deprecated).
 - **Turbopack only** — never add a webpack config.
-- **Tailwind v4, CSS-first**: all design tokens live in `@theme` in
-  `src/app/globals.css`. There is no `tailwind.config.js` and there must
-  never be one.
-- **Design**: Nordic aesthetic — whitespace, high contrast, flat color.
-  No gradients. No stock photos. Two fonts max, loaded via `next/font`
-  (Inter = --font-sans, Space Grotesk = --font-display).
+- **Styling**: colours and fonts are tokens in `@theme` in `src/app/globals.css`; everything else is plain CSS by section
+  in `src/app/site.css`. There is no `tailwind.config.js` and there must never be one.
+- **Design**: "Följesedeln", the paper that runs a wholesaler. White and pine, a three-copy form (white, yellow, green)
+  lying on a pine bench, heavy pine rules, lists set like a printed price list. Big Shoulders for titles and numbers,
+  Instrument Sans for text (local files, same as the phone app). No pictures, no stock photos, no icon cards.
+- **One primary button**: yellow (`.button.go`) starts the trial or sends the demo request. Everything else is an outline.
+- **Phones**: login stays visible, everything pressable is at least 44 px, nothing sticks out at 320 px, and both
+  languages use the same type scale.
+- **First screen** of the home and solution pages: stock and invoicing. Point of sale stays in module and pricing content.
+- **The sample invoice** lives in `src/content/sample-invoice.ts`; its sums are computed, its names are made up.
+- **Movement** only answers a tap or a key, and stops with "reduce motion".
+- **Test**: `npm run build && npm start`, then `node test/site.spec.mjs`.
 - **i18n**: next-intl with `/sv` (default) and `/en`, `[locale]` segment,
   `localePrefix: "always"`. Use `Link`/`useRouter` from `@/i18n/navigation`,
   never `next/link` directly.

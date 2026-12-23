@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
-import { Container } from "@/components/ui/Container";
-import { Section } from "@/components/ui/Section";
 import { pageMetadata } from "@/lib/seo";
 
 export async function generateMetadata({
@@ -34,18 +32,12 @@ export default async function LegalPage({
   const t = await getTranslations("legal");
 
   return (
-    <Section className="pt-16 sm:pt-24">
-      <Container>
-        <div className="mx-auto max-w-2xl">
-          <h1 className="font-display text-4xl font-bold tracking-tight text-ink">
-            {t("termsTitle")}
-          </h1>
-          <p className="mt-6 text-body text-mist">{t("underReview")}</p>
-          <Link href="/" className="mt-8 inline-block text-body font-semibold text-brand hover:text-brand-strong">
-            {t("backHome")} →
-          </Link>
-        </div>
-      </Container>
-    </Section>
+    <section className="section plain legal">
+      <div className="head">
+        <h1 className="giant">{t("termsTitle")}</h1>
+        <p className="lead">{t("underReview")}</p>
+        <Link href="/" className="more">{t("backHome")}</Link>
+      </div>
+    </section>
   );
 }

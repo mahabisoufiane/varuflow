@@ -8,8 +8,8 @@ export const restaurants: Solution = {
     en: "Front of house meets back of house",
   },
   subheadline: {
-    sv: "Bordskassa, onlinebokning, lagerkoll i köket och leverantörsbeställningar — sammankopplat så att inget faller mellan stolarna.",
-    en: "Table POS, online reservations, kitchen stock management, and supplier ordering — linked together so nothing slips through the cracks.",
+    sv: "Onlinebokning, lagerkoll i köket och leverantörsbeställningar — sammankopplat så att inget faller mellan stolarna.",
+    en: "Online reservations, kitchen stock management, and supplier ordering — linked together so nothing slips through the cracks.",
   },
   painPoints: [
     {

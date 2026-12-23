@@ -8,8 +8,8 @@ export const retail: Solution = {
     en: "Sell anywhere. Never lose track of stock.",
   },
   subheadline: {
-    sv: "Mobil kassa på valfri enhet, streckkodsskanning, lagersaldo i realtid i alla butiker och automatiska beställningspunkter.",
-    en: "Mobile POS that works on any device, barcode scanning, real-time inventory across all locations, and automatic reorder points.",
+    sv: "Streckkodsskanning på valfri enhet, lagersaldo i realtid i alla butiker och automatiska beställningspunkter.",
+    en: "Barcode scanning on any device, real-time inventory across all locations, and automatic reorder points.",
   },
   painPoints: [
     {

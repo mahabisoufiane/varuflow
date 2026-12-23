@@ -1,26 +1,28 @@
-import { useTranslations } from "next-intl";
-import { Container } from "@/components/ui/Container";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import { MODULES } from "@/content/modules";
+import { SOLUTIONS } from "@/content/solutions";
+import { asLocale } from "@/lib/links";
 
 export function Footer() {
   const t = useTranslations("footer");
-  const tl = useTranslations("legal");
-
+  const nav = useTranslations("nav");
+  const legal = useTranslations("legal");
+  const locale = asLocale(useLocale());
   return (
-    <footer className="border-t border-line bg-ink py-16 text-white">
-      <Container className="flex flex-col gap-10 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="font-display text-title font-bold">Varuflow</p>
-          <p className="mt-2 max-w-xs text-small text-white/60">{t("tagline")}</p>
-        </div>
-        <div className="flex flex-col gap-3 text-small text-white/40 sm:items-end">
-          <div className="flex gap-5">
-            <Link href="/legal/privacy" className="hover:text-white/70">{tl("privacyTitle")}</Link>
-            <Link href="/legal/terms" className="hover:text-white/70">{tl("termsTitle")}</Link>
-          </div>
-          <p>© {new Date().getFullYear()} Varuflow · {t("copyright")}</p>
-        </div>
-      </Container>
+    <footer className="foot">
+      <div className="foot-lists">
+        <p className="foot-line">{t("tagline")}</p>
+        <ul aria-label={nav("modules")}>{MODULES.map((m) => <li key={m.slug}><Link href={`/modules/${m.slug}`}>{m.name[locale]}</Link></li>)}</ul>
+        <ul aria-label={nav("solutions")}>{SOLUTIONS.map((s) => <li key={s.slug}><Link href={`/solutions/${s.slug}`}>{s.eyebrow[locale]}</Link></li>)}</ul>
+        <ul>
+          <li><Link href="/pricing">{nav("pricing")}</Link></li>
+          <li><Link href="/demo">{nav("demo")}</Link></li>
+          <li><Link href="/legal/privacy">{legal("privacyTitle")}</Link></li>
+          <li><Link href="/legal/terms">{legal("termsTitle")}</Link></li>
+        </ul>
+      </div>
+      <p className="foot-small">© {new Date().getFullYear()} Varuflow. {t("copyright")}</p>
     </footer>
   );
 }

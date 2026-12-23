@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Container } from "@/components/ui/Container";
-import { Section } from "@/components/ui/Section";
 import { DemoForm } from "@/components/site/DemoForm";
+import { Desk } from "@/components/site/Desk";
 import { pageMetadata } from "@/lib/seo";
 
 export async function generateMetadata({
@@ -30,16 +29,14 @@ export default async function DemoPage({
   const t = await getTranslations("demo");
 
   return (
-    <Section className="pt-16 sm:pt-24">
-      <Container>
-        <div className="mx-auto max-w-xl">
-          <h1 className="font-display text-4xl font-bold tracking-tight text-ink">{t("title")}</h1>
-          <p className="mt-4 text-body text-mist">{t("sub")}</p>
-          <div className="mt-10">
-            <DemoForm />
-          </div>
-        </div>
-      </Container>
-    </Section>
+    <section className="split meet">
+      <div className="say">
+        <h1 className="giant">{t("title")}</h1>
+        <p className="lead">{t("sub")}</p>
+      </div>
+      <Desk>
+        <div className="paper"><DemoForm /></div>
+      </Desk>
+    </section>
   );
 }

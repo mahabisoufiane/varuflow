@@ -1,17 +1,23 @@
-import type { Metadata } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import { hasLocale, NextIntlClientProvider, type Messages } from "next-intl";
 import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
+import { MODULES } from "@/content/modules";
+import { SOLUTIONS } from "@/content/solutions";
+import { asLocale } from "@/lib/links";
 import { SITE_URL } from "@/lib/seo";
 import { ConsentGate } from "@/components/site/ConsentGate";
 import { Header } from "@/components/site/Header";
 import { Footer } from "@/components/site/Footer";
 import "../globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk" });
+// The two typefaces of the brand, the same files as in the phone app (both OFL, licences beside them).
+const shoulders = localFont({ src: "../../fonts/big-shoulders-bold.ttf", weight: "700", variable: "--font-shoulders", display: "swap", adjustFontFallback: "Arial" });
+const instrument = localFont({ src: [{ path: "../../fonts/instrument-sans.ttf", weight: "400" }, { path: "../../fonts/instrument-sans-bold.ttf", weight: "700" }], variable: "--font-instrument", display: "swap" });
+
+export const viewport: Viewport = { themeColor: "#0e3b2d" };
 
 export async function generateMetadata({
   params,
@@ -42,23 +48,26 @@ export default async function LocaleLayout({
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
 
-  // Only client components read messages from the provider; the sole client
-  // island is PricingTiers (pricingPage namespace). Serializing everything
-  // would ship every page's copy in the flight payload of every page.
+  // Only what the parts that run in the browser read; the rest of the copy stays on the server.
   const all = await getMessages();
-  // Namespaces used by client islands: PricingTiers, DemoForm/modal, ConsentGate.
+  const loc = asLocale(locale);
   const clientMessages = {
+    nav: all.nav,
     pricingPage: all.pricingPage,
     demo: all.demo,
     consent: all.consent,
+    sheet: all.sheet,
   } as unknown as Messages;
 
   return (
-    <html lang={locale} className={`${inter.variable} ${spaceGrotesk.variable}`}>
+    <html lang={locale} className={`${shoulders.variable} ${instrument.variable}`}>
       <body>
         <NextIntlClientProvider messages={clientMessages}>
-          <Header />
-          <main>{children}</main>
+          <Header
+            modules={MODULES.map((m) => ({ href: `/modules/${m.slug}`, name: m.name[loc] }))}
+            solutions={SOLUTIONS.map((x) => ({ href: `/solutions/${x.slug}`, name: x.eyebrow[loc] }))}
+          />
+          <main id="content">{children}</main>
           <Footer />
           <ConsentGate />
         </NextIntlClientProvider>

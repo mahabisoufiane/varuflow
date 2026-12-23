@@ -4,7 +4,12 @@
     "solutions": "Solutions",
     "pricing": "Pricing",
     "cta": "Start free trial",
-    "ctaShort": "Get started"
+    "menu": "Menu",
+    "close": "Close",
+    "demo": "Book a demo",
+    "language": "Language",
+    "skip": "Skip to the content",
+    "login": "Log in"
   },
   "footer": {
     "tagline": "The business OS for Nordic wholesalers.",
@@ -15,79 +20,32 @@
   },
   "home": {
     "hero": {
-      "h1": "Stop running your company in spreadsheets.",
-      "sub": "Varuflow brings inventory, invoicing, point of sale and forecasting into one system built for Nordic SMBs. One browser tab instead of five tools and a spreadsheet nobody dares to touch.",
+      "h1": "Stock and invoicing for wholesalers",
+      "sub": "The order you pick from becomes the invoice you send, with the right VAT and OCR number. Built for Nordic businesses.",
       "ctaPrimary": "Start free trial",
       "ctaSecondary": "Book a demo",
-      "trialNote": "14 days free · No credit card required"
-    },
-    "mockup": {
-      "revenue": "Invoiced this month",
-      "stock": "Stock value",
-      "orders": "Open orders"
+      "trialNote": "14 days free, no credit card. From {price} a month, excl. VAT."
     },
     "modules": {
-      "title": "Everything your business needs. Nothing it doesn't.",
-      "sub": "Six modules sharing the same data — switch on what you use, the rest can wait."
-    },
-    "trust": {
-      "gdpr": "Built with GDPR in focus",
-      "gdprDesc": "Personal data is encrypted and can be deleted or exported on request.",
-      "hosting": "Built for Swedish rules",
-      "hostingDesc": "Swedish VAT, OCR numbers and Peppol e-invoicing — built in, not bolted on.",
-      "encryption": "Encryption at rest and in transit",
-      "encryptionDesc": "Sensitive fields stay encrypted — even inside the database.",
-      "export": "Export your data anytime",
-      "exportDesc": "No lock-in. Your data is yours."
+      "title": "Six modules, the same data",
+      "sub": "Every plan has all of them. Use the ones you need."
     },
     "verticals": {
-      "title": "Built for your industry",
-      "sub": "The same platform, shaped around how your business actually works.",
-      "cta": "Learn more"
+      "title": "Who it is for",
+      "sub": "The same platform, shaped around how your business actually works."
     },
     "pricing": {
-      "title": "Pricing without surprises",
-      "sub": "Start with 14 days free, grow when you are ready. All prices exclude VAT.",
-      "perMonth": "/mo",
-      "billedMonthly": "billed monthly",
-      "highlight": "Most popular",
-      "cta": "See full pricing and features",
-      "tierNames": {
-        "starter": "Starter",
-        "professional": "Professional",
-        "enterprise": "Enterprise"
-      },
-      "features": {
-        "products": "{n} products",
-        "productsUnlimited": "Unlimited products",
-        "seats": "{n} seats",
-        "seatsUnlimited": "Unlimited seats",
-        "invoices": "{n} invoices per month",
-        "invoicesUnlimited": "Unlimited invoices",
-        "fortnox": "Fortnox integration",
-        "mobileApp": "Mobile app",
-        "apiAccess": "API access"
-      }
-    },
-    "journey": {
-      "title": "Live in days, not quarters",
-      "s1t": "Sign up",
-      "s1d": "Create your account with an email — done in two minutes.",
-      "s2t": "Import your data",
-      "s2d": "Products and customers via CSV or straight from Fortnox.",
-      "s3t": "Configure modules",
-      "s3d": "Switch on what you need: inventory, POS, invoicing, AI.",
-      "s4t": "Go live",
-      "s4d": "Send your first invoice the same day."
+      "title": "Price list",
+      "sub": "All six modules are in every plan. Plans differ in limits and platform features. Prices exclude VAT.",
+      "cta": "See full pricing and features"
     },
     "finalCta": {
       "h": "Ready to leave the spreadsheets behind?",
-      "sub": "Start a free 14-day trial. No credit card, no lock-in.",
-      "cta": "Start free trial"
+      "sub": "Start a free 14-day trial. No credit card, no lock-in."
     },
     "meta": {
       "title": "Varuflow — The business OS for Nordic wholesalers",
-      "description": "Inventory, invoicing, point of sale and AI forecasting in one platform. Built for Nordic SMBs. 14 days free."
+      "description": "Inventory, invoicing and AI forecasting in one platform. Built for Nordic wholesalers. 14 days free."
     }
   },
   "localeSwitcher": {
@@ -100,7 +58,7 @@
     "perMonth": "/mo",
     "yearlyNote": "{price} when billed yearly",
     "cta": "Start free trial",
-    "trialNote": "14 days free · No credit card required",
+    "trialNote": "14 days free. No credit card required.",
     "allModulesNote": "All six modules are included in every plan — plans differ in limits and platform features.",
     "table": {
       "feature": "Feature",
@@ -119,7 +77,8 @@
       "fortnoxIntegration": "Fortnox integration",
       "unlimited": "Unlimited",
       "included": "Included",
-      "notIncluded": "Not included"
+      "notIncluded": "Not included",
+      "price": "Price a month"
     },
     "billing": {
       "monthly": "Monthly",
@@ -140,6 +99,11 @@
       "a4": "You import products and customers via CSV, or pull them straight in through the Fortnox integration. Bulk import is included in every plan.",
       "q5": "Which currency are we billed in?",
       "a5": "You choose SEK or EUR. Payment is by card via Stripe, and all prices exclude VAT."
+    },
+    "tierNames": {
+      "starter": "Starter",
+      "professional": "Professional",
+      "enterprise": "Enterprise"
     }
   },
   "moduleTemplate": {
@@ -175,19 +139,52 @@
     "submit": "Send request",
     "submitting": "Sending…",
     "success": "Thanks! We'll get back to you within one business day.",
-    "error": "Something went wrong. Try again or email us.",
+    "error": "We could not send your request. Please try again in a moment.",
+    "invalid": "Please check your name, company and email address.",
     "metaTitle": "Book a demo",
-    "metaDescription": "Book a 30-minute Varuflow demo — inventory, invoicing, POS and AI in one platform for Nordic SMBs."
+    "metaDescription": "Book a 30-minute Varuflow demo: inventory, invoicing and AI in one platform for Nordic wholesalers.",
+    "close": "Close",
+    "privacy": "Privacy policy"
   },
   "consent": {
     "text": "We'd like to use anonymous analytics to improve this site. No tracking until you accept.",
     "accept": "Accept",
-    "decline": "Decline"
+    "decline": "Decline",
+    "label": "Cookies"
   },
   "legal": {
     "privacyTitle": "Privacy policy",
     "termsTitle": "Terms of service",
     "underReview": "This document is under legal review and will be published here shortly. In the meantime, you are welcome to contact us with any questions about personal data or terms.",
     "backHome": "Back to the start page"
+  },
+  "sheet": {
+    "label": "Example: delivery note and invoice",
+    "note": "Delivery note",
+    "invoice": "Invoice",
+    "example": "Example",
+    "delivered": "Delivery date",
+    "invoiced": "Invoice date",
+    "dueDate": "Due date",
+    "item": "Item",
+    "qty": "Qty",
+    "picked": "Picked",
+    "yes": "Yes",
+    "vat": "VAT",
+    "amount": "Amount",
+    "each": "{qty} {unit} × SEK {price}",
+    "received": "Received by",
+    "net": "Net",
+    "vatAt": "VAT {rate} %",
+    "toPay": "To pay",
+    "seller": "Seller: {name}. VAT no. {vatNumber}",
+    "stamp": "PAID",
+    "toInvoice": "Turn the order into an invoice",
+    "toPaid": "Mark as paid",
+    "again": "Start over",
+    "isInvoice": "The order is now invoice {n}. To pay {total}.",
+    "isPaid": "Invoice {n} is marked as paid.",
+    "pickedBy": "Picked by",
+    "packedBy": "Packed by"
   }
 }

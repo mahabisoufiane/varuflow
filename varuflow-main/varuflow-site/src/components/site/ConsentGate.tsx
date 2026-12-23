@@ -15,53 +15,38 @@ function loadAnalytics() {
 
 export function ConsentGate() {
   const t = useTranslations("consent");
-  const [choice, setChoice] = useState<"granted" | "denied" | "pending" | null>(null);
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem(CONSENT_KEY);
-    if (stored === "granted") {
-      setChoice("granted");
-      loadAnalytics();
-    } else if (stored === "denied") {
-      setChoice("denied");
-    } else {
-      setChoice("pending");
-    }
+    if (stored === "granted") loadAnalytics();
+    if (stored === "granted" || stored === "denied") return;
+    // Asked once the opening of the page has been passed, so that the question never lies on top of its buttons.
+    // Nothing is loaded before the answer, so there is no hurry.
+    const ask = () => {
+      const opening = document.querySelector(".opening");
+      if (opening && opening.getBoundingClientRect().bottom > window.innerHeight * 0.4) return;
+      setAsking(true);
+      window.removeEventListener("scroll", ask);
+    };
+    const first = requestAnimationFrame(ask);
+    window.addEventListener("scroll", ask, { passive: true });
+    return () => { cancelAnimationFrame(first); window.removeEventListener("scroll", ask); };
   }, []);
 
   const decide = (value: "granted" | "denied") => {
     localStorage.setItem(CONSENT_KEY, value);
-    setChoice(value);
+    setAsking(false);
     if (value === "granted") loadAnalytics();
   };
 
-  if (choice !== "pending") return null;
+  if (!asking) return null;
 
   return (
-    <div
-      role="region"
-      aria-label="Cookie consent"
-      className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-paper p-4 shadow-lg"
-    >
-      <div className="mx-auto flex max-w-6xl flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-small text-ink-soft">{t("text")}</p>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            onClick={() => decide("denied")}
-            className="rounded-full border border-line px-4 py-2 text-small font-semibold text-ink-soft hover:border-ink"
-          >
-            {t("decline")}
-          </button>
-          <button
-            type="button"
-            onClick={() => decide("granted")}
-            className="rounded-full bg-brand px-4 py-2 text-small font-semibold text-white hover:bg-brand-strong"
-          >
-            {t("accept")}
-          </button>
-        </div>
-      </div>
+    <div role="region" aria-label={t("label")} className="consent">
+      <p>{t("text")}</p>
+      <button type="button" className="button line" onClick={() => decide("denied")}>{t("decline")}</button>
+      <button type="button" className="button line" onClick={() => decide("granted")}>{t("accept")}</button>
     </div>
   );
 }
