@@ -192,31 +192,13 @@
     "packedBy": "Packed by"
   },
   "film": {
-    "label": "Drawn film: an order is picked, packed, driven out, received by the shop and paid.",
-    "stock": "Stock",
+    "label": "Film: cartons are scanned and stacked on a pallet, and the invoice is written.",
+    "order": "Order",
+    "scanned": "{n} of {all} cartons scanned",
+    "stock": "Cartons in stock",
     "invoice": "Invoice",
-    "paidStamp": "PAID",
+    "paid": "Paid",
     "play": "Play the film",
-    "pause": "Pause the film",
-    "pick": {
-      "name": "Pick",
-      "text": "The carton leaves the shelf and the stock count drops."
-    },
-    "pack": {
-      "name": "Pack",
-      "text": "The delivery note is printed and travels with the carton."
-    },
-    "drive": {
-      "name": "Drive",
-      "text": "The order is loaded and on its way to the customer."
-    },
-    "deliver": {
-      "name": "Deliver",
-      "text": "The shop receives it. The same order becomes an invoice."
-    },
-    "paid": {
-      "name": "Get paid",
-      "text": "The right VAT, its own payment reference, and finally paid."
-    }
+    "pause": "Pause the film"
   }
 }

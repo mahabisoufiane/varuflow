@@ -4,26 +4,24 @@
    starts when the picture is seen and again when it, or the line it stands on, is pointed at. */
 import { useEffect, useRef, type CSSProperties } from "react";
 
-const NAVY = "#171c4e", SUN = "#ffc933", INK = "#12153a", PAPER = "#ffffff", RED = "#e23a12", COBALT = "#3a45f5", CORAL = "#ff6a45", KRAFT = "#f3a77c", KRAFT2 = "#cbbcff", GREY = "#aab1dc";
+const NAVY = "#171c4e", SUN = "#ffc933", INK = "#12153a", PAPER = "#ffffff", RED = "#e23a12", COBALT = "#3a45f5", CORAL = "#ff6a45", GREY = "#aab1dc";
 const at = (s: number) => ({ "--at": s }) as CSSProperties;
-const Box = ({ x, y, w = 38, h = 32, fill = KRAFT }: { x: number; y: number; w?: number; h?: number; fill?: string }) => (
-  <><path d={`M${x} ${y - h}h${w}v${h}h-${w}z`} fill={fill} /><path d={`M${x + w / 2 - 4} ${y - h}h8v12h-8z`} fill={fill === SUN ? "#ffffffb3" : "#ffffff8c"} /></>
-);
+/** A carton from the film. y is the shelf it stands on. */
+const Box = ({ x, y, w = 38, kind = "kraft" }: { x: number; y: number; w?: number; kind?: "kraft" | "white" | "sun" }) => <image href={`/film/${kind}0.webp`} x={x} y={y - w * 0.8} width={w} height={w * 0.81} />;
 const line = (d: string, colour = GREY, width = 5) => <path d={d} stroke={colour} strokeWidth={width} fill="none" />;
 
 const SCENES: Record<string, React.ReactNode> = {
   // A delivery lands on the shelf and the figure follows.
   inventory: <>
-    <Box x={26} y={72} /><Box x={70} y={72} h={40} fill={KRAFT2} /><Box x={26} y={132} h={36} fill={KRAFT2} /><Box x={70} y={132} />
-    <g className="s-drop" style={at(0.2)}><Box x={124} y={72} w={44} h={38} fill={SUN} /></g>
-    <Box x={122} y={132} h={34} /><Box x={166} y={132} w={34} h={24} fill={KRAFT2} />
+    <Box x={24} y={72} w={48} /><Box x={74} y={72} w={48} kind="white" /><Box x={24} y={132} w={54} kind="white" /><Box x={80} y={132} w={48} />
+    <g className="s-drop" style={at(0.2)}><Box x={124} y={72} w={52} kind="sun" /></g><Box x={130} y={132} w={46} /><Box x={178} y={132} w={40} />
     <path d="M12 72h216v8H12zM12 132h216v8H12z" fill={CORAL} /><path d="M10 12h9v128h-9zM221 12h9v128h-9z" fill={NAVY} />
     <path d="M176 56h48v34h-48z" fill={PAPER} stroke={NAVY} strokeWidth="4" />
     <svg x="178" y="58" width="44" height="30"><g className="s-roll" style={at(0.65)}><text x="22" y="25" textAnchor="middle" fontSize="27" fill={NAVY} className="film-type">24</text><text x="22" y="-5" textAnchor="middle" fontSize="27" fill={RED} className="film-type">12</text></g></svg>
   </>,
   // The invoice leaves the printer with its lines, sum and payment reference.
   invoicing: <>
-    <path d="M0 132h240v18H0z" fill="#f3a77c" />
+    <path d="M0 132h240v18H0z" fill="#dfe3f5" />
     <svg x="60" y="34" width="120" height="104"><g className="s-out" style={at(0.1)}><path d="M8 -6h104v104H8z" fill={PAPER} />
       {line("M20 14h44", NAVY, 8)}{line("M20 32h80M20 44h62M20 56h80")}{line("M20 69h80", NAVY, 4)}<path d="M20 77h80v13h-80z" fill={SUN} />{line("M27 83.5h34", INK, 4)}</g></svg>
     <path d="M44 12h152v28H44z" fill={INK} /><path d="M56 36h128v6H56z" fill="#cbbcff" /><circle cx="180" cy="24" r="4" fill={SUN} />
@@ -37,7 +35,7 @@ const SCENES: Record<string, React.ReactNode> = {
   </>,
   // Scan, and the receipt comes.
   pos: <>
-    <path d="M0 126h240v24H0z" fill="#f3a77c" /><g className="s-in"><Box x={22} y={126} w={116} h={84} fill={SUN} /><path d="M32 64h96v46H32z" fill={PAPER} />
+    <path d="M0 126h240v24H0z" fill="#dfe3f5" /><g className="s-in"><path d="M22 42h116v84H22z" fill={SUN} /><path d="M32 64h96v46H32z" fill={PAPER} />
       {[38, 46, 50, 58, 66, 71, 80, 86, 94, 99, 107, 114, 119].map((x, i) => <rect key={x} x={x} y={70} width={[4, 2, 5, 3, 2, 5, 2, 4, 2, 5, 3, 2, 4][i]} height={34} fill={INK} />)}</g>
     <path className="s-beam" style={at(0.75)} d="M33 58h4v58h-4z" fill="#ff2d2d" />
     <svg x="164" y="10" width="56" height="90"><g className="s-out" style={at(1.8)}><path d="M3 0h50v84l-7 -6l-6 6l-6 -6l-6 6l-6 -6l-6 6l-6 -6l-7 6z" fill={PAPER} />{line("M11 14h34", NAVY, 6)}{line("M11 28h34M11 38h24M11 48h34", GREY, 4)}{line("M11 62h34", INK, 6)}</g></svg>
@@ -56,7 +54,7 @@ const SCENES: Record<string, React.ReactNode> = {
     {line("M22 12V128H230", INK, 4)}{line("M22 98H230M22 68H230M22 38H230", "#c3c9ec", 2)}<path d="M136 12h94v114h-94z" fill="#ffffff70" />
     <path className="s-draw" style={at(0.1)} pathLength={1} d="M26 60L52 76L78 56L104 88L136 70" stroke={NAVY} strokeWidth="7" fill="none" strokeLinejoin="round" />
     <g className="s-wipe" style={at(1.15)}><path d="M136 70L162 52L188 60L222 26" stroke={COBALT} strokeWidth="6" strokeDasharray="11 7" fill="none" /></g>
-    <g className="s-drop" style={at(1.7)}><Box x={172} y={126} w={40} h={34} fill={SUN} /></g>
+    <g className="s-drop" style={at(1.7)}><Box x={168} y={126} w={50} kind="sun" /></g>
   </>,
 };
 

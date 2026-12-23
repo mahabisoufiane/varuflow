@@ -192,31 +192,13 @@
     "packedBy": "Packat av"
   },
   "film": {
-    "label": "Tecknad film: en order plockas, packas, körs ut, tas emot i butiken och betalas.",
-    "stock": "Saldo",
+    "label": "Film: kartonger skannas, staplas på en pall och fakturan skrivs.",
+    "order": "Order",
+    "scanned": "{n} av {all} kartonger skannade",
+    "stock": "Kartonger i lager",
     "invoice": "Faktura",
-    "paidStamp": "BETALD",
+    "paid": "Betald",
     "play": "Spela filmen",
-    "pause": "Pausa filmen",
-    "pick": {
-      "name": "Plocka",
-      "text": "Kartongen lämnar hyllan och saldot räknas ner."
-    },
-    "pack": {
-      "name": "Packa",
-      "text": "Följesedeln skrivs ut och följer med kartongen."
-    },
-    "drive": {
-      "name": "Kör ut",
-      "text": "Ordern är lastad och på väg till kunden."
-    },
-    "deliver": {
-      "name": "Leverera",
-      "text": "Butiken tar emot. Samma order blir en faktura."
-    },
-    "paid": {
-      "name": "Få betalt",
-      "text": "Rätt moms, eget OCR-nummer, och till sist betald."
-    }
+    "pause": "Pausa filmen"
   }
 }

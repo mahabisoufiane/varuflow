@@ -1,5 +1,5 @@
 import { Words } from "@/components/motion/Words";
-import { OrderFilm } from "@/components/film/OrderFilm";
+import { ProductFilm } from "@/components/film/ProductFilm";
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { DemoForm } from "@/components/site/DemoForm";
@@ -37,7 +37,7 @@ export default async function DemoPage({
         <h1 className="giant"><Words>{t("title")}</Words></h1>
         <p className="lead">{t("sub")}</p>
       </div>
-      <OrderFilm from={10.2} to={15.2} />
+      <ProductFilm square />
       </div>
       <Desk>
         <div className="paper"><DemoForm /></div>

@@ -38,11 +38,11 @@ export function PriceList({ locale, yearly = false, level: Name = "h2" }: { loca
 
 /** A bigger plan, a bigger pile. The cartons land when the list is seen and again when the period changes. */
 function Stack({ count }: { count: number }) {
-  const places = [[62, 0], [18, 0], [106, 0], [40, 1], [84, 1], [62, 2]], colours = ["#ffc933", "#ff6a45", "#cbbcff", "#a3ecd0", "#ffc0d8", "#ffc933"];
+  const places = [[62, 0], [18, 0], [106, 0], [40, 1], [84, 1], [62, 2]], kinds = ["kraft", "white", "kraft", "kraft", "sun", "sun"];
   return (
     <svg className="stack" viewBox="0 0 168 112" aria-hidden="true">
       {places.slice(0, count).map(([x, floor], i) => (
-        <g key={i} style={{ "--i": [0, 1, 2, 3, 4, 5][i] } as React.CSSProperties}><path d={`M${x} ${74 - floor * 34}h42v34h-42z`} fill={colours[i]} /><path d={`M${x + 29} ${74 - floor * 34}h13v34h-13z`} fill="#12153a" opacity=".16" /><path d={`M${x + 17} ${74 - floor * 34}h8v12h-8z`} fill="#fff" opacity=".7" /></g>
+        <g key={i} style={{ "--i": [0, 1, 2, 3, 4, 5][i] } as React.CSSProperties}><image href={`/film/${count === 1 ? "sun" : kinds[i]}0.webp`} x={x - 2} y={70 - floor * 31} width="50" height="41" /></g>
       ))}
       <path d="M8 108h152v4H8z" fill="#12153a" />
     </svg>

@@ -1,10 +1,10 @@
 "use client";
 
-/* What makes the pages answer: a press throws cartons, a link is a van that drives the next page in, and lists, prices and
+/* What makes the pages answer: a press throws cartons, a link pushes the next page in behind a pile of cartons, and lists, prices and
    titles come alive when they are reached. Everything is drawn finished without it, and it keeps still with "reduce motion". */
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { burst, calm } from "./burst";
+import { burst, calm, fetchCartons } from "./burst";
 
 const SEEN = ".large, .ledger, .plans, .pains article, .faq, .compare tbody tr, .paper.does";
 const WORLDS: [RegExp, string][] = [[/inventory|\/pricing/, "sun"], [/pos|wholesale/, "coral"], [/finance/, "mint"], [/\/ai|restaurants/, "lilac"], [/analytics|retail/, "pink"]];
@@ -15,7 +15,9 @@ export function Alive() {
   const wipe = useRef<HTMLDivElement>(null);
   const away = useRef(0);
 
-  // The page has changed: the van drives on and takes the curtain with it.
+  useEffect(() => { const id = setTimeout(fetchCartons, 2500); return () => clearTimeout(id); }, []);
+
+  // The page has changed: the curtain goes on and takes the pile with it.
   useEffect(() => {
     const e = wipe.current!;
     if (away.current) {
@@ -30,12 +32,12 @@ export function Alive() {
 
   useEffect(() => {
     const press = (event: PointerEvent) => {
-      const e = (event.target as Element).closest?.(".button, .film-bar button, .switch button, .menu-button, summary");
+      const e = (event.target as Element).closest?.(".button, .film-play, .switch button, .menu-button, summary");
       if (!e || calm()) return;
       e.classList.remove("hit"); void (e as HTMLElement).offsetWidth; e.classList.add("hit");
     };
     const click = (event: MouseEvent) => {
-      const target = event.target as Element, button = target.closest?.(".button, .film-bar button, .switch button, summary");
+      const target = event.target as Element, button = target.closest?.(".button, .film-play, .switch button, summary");
       if (button) {
         const r = button.getBoundingClientRect(), byKey = event.detail === 0;
         burst(byKey ? r.left + r.width / 2 : event.clientX, byKey ? r.top : event.clientY, button.matches(".button.go") ? 28 : 10);
@@ -62,7 +64,11 @@ export function Alive() {
 
   return (
     <div ref={wipe} className="wipe" popover="manual" aria-hidden="true">
-      <svg viewBox="0 0 330 190"><path d="M0 24Q0 4 20 4H196Q224 4 240 28L262 68Q318 76 318 116V152H0Z" fill="#fff" /><path d="M0 108H318V152H0Z" fill="#3a45f5" /><path d="M202 22h12q12 0 18 10l22 38h-52z" fill="#9fd9ff" /><text x="22" y="76" fontSize="40" fill="#3a45f5" className="film-type">varuflow</text><g className="spin"><circle cx="70" cy="152" r="30" fill="#12153a" /><circle cx="70" cy="152" r="14" fill="#ffc0d8" /><path d="M70 140v24M58 152h24" stroke="#12153a" strokeWidth="4" /></g><g className="spin"><circle cx="252" cy="152" r="30" fill="#12153a" /><circle cx="252" cy="152" r="14" fill="#ffc0d8" /><path d="M252 140v24M240 152h24" stroke="#12153a" strokeWidth="4" /></g></svg>
+      {/* A pile of cartons goes before the curtain, as if it were pushed. */}
+      {[["kraft0", 0, 0], ["white0", 1, 0], ["sun0", 0, 1]].map(([kind, column, row]) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={`${column}${row}`} src={`/film/${kind}.webp`} alt="" width={170} height={138} style={{ left: `calc(100% + ${Number(column) * 158 - 6 + Number(row) * 40}px)`, bottom: `calc(9vh + ${Number(row) * 104}px)` }} />
+      ))}
     </div>
   );
 }

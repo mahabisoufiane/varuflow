@@ -9,7 +9,7 @@ import { Desk } from "@/components/site/Desk";
 import { Ledger } from "@/components/site/Ledger";
 import { PriceList } from "@/components/site/PriceList";
 import { SampleSheet } from "@/components/site/SampleSheet";
-import { OrderFilm } from "@/components/film/OrderFilm";
+import { ProductFilm } from "@/components/film/ProductFilm";
 import { StartButton } from "@/components/ui/Button";
 import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
@@ -74,8 +74,8 @@ export default async function HomePage({
           },
         }}
       />
-      {/* The way of one order, from the shelf to paid. */}
-      <section className="opening">
+      {/* The words stand in the empty part of the film. */}
+      <section className="opening stage">
         <div className="marquee">
           <h1 className="title"><Words>{t("hero.h1")}</Words></h1>
           <div className="marquee-say">
@@ -84,7 +84,7 @@ export default async function HomePage({
             <p className="fine">{t("hero.trialNote", { price: money(TIERS[0].monthly, loc) })}</p>
           </div>
         </div>
-        <OrderFilm />
+        <ProductFilm />
       </section>
 
       {/* The same order as paper: the visitor turns it into its invoice. */}

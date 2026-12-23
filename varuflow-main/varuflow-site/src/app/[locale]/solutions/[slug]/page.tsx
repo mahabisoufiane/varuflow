@@ -6,19 +6,15 @@ import { Words } from "@/components/motion/Words";
 import { EndBand } from "@/components/site/EndBand";
 import { JsonLd } from "@/components/site/JsonLd";
 import { StartButton } from "@/components/ui/Button";
-import { OrderFilm } from "@/components/film/OrderFilm";
+import { ProductFilm } from "@/components/film/ProductFilm";
 import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
 import { Link } from "@/i18n/navigation";
 import { asLocale } from "@/lib/links";
 import { pageMetadata, SITE_URL } from "@/lib/seo";
 
-/** The part of the film each kind of business knows best. */
-const SCENES: Record<string, { from: number; to: number }> = {
-  wholesale: { from: 0, to: 15 },
-  retail: { from: 15.4, to: 24.2 },
-  restaurants: { from: 11, to: 21 },
-};
+/** Each kind of business starts at its own moment of the film. */
+const START: Record<string, number> = { wholesale: 0, retail: 4.65, restaurants: 7.2 };
 
 type Params = Promise<{ locale: string; slug: string }>;
 
@@ -69,7 +65,7 @@ export default async function SolutionPage({ params }: { params: Params }) {
           })),
         }}
       />
-      <section className="opening" data-world={s.slug}>
+      <section className="opening stage">
         <div className="marquee">
           <h1 className="title long"><Words>{s.headline[loc]}</Words></h1>
           <div className="marquee-say">
@@ -80,7 +76,7 @@ export default async function SolutionPage({ params }: { params: Params }) {
             </div>
           </div>
         </div>
-        <OrderFilm from={SCENES[s.slug]?.from} to={SCENES[s.slug]?.to} shop={s.slug === "restaurants" ? "Exempelkrogen" : undefined} />
+        <ProductFilm start={START[s.slug]} />
       </section>
 
       {/* The problem on the left, what answers it on the right. */}

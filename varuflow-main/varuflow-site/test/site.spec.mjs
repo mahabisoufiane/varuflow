@@ -24,8 +24,9 @@ const name = process.env.BROWSER ?? "chromium";
     for (const l of ["sv", "en"]) for (const p of PATHS) {
       const res = await page.goto(`${base}/${l}${p}`); assert.equal(res.status(), 200, l + p);
       const s = await page.evaluate(async () => {
-        document.querySelectorAll("img").forEach((i) => (i.loading = "eager"));
-        await Promise.all([...document.images].map((i) => i.decode().catch(() => 0)));
+        // Copies, so that the page itself is not changed: pictures further down load late.
+        const addresses = [...new Set([...document.images].map((i) => i.currentSrc || i.src))], missing = [];
+        await Promise.all(addresses.map((src) => { const i = new Image(); i.src = src; return i.decode().catch(() => missing.push(src)); }));
         const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && getComputedStyle(e).visibility === "visible" && !e.matches(".skip"); };
         const small = [...document.querySelectorAll("a, button, summary, input, select, textarea")].filter(seen)
           .filter((e) => { const r = e.getBoundingClientRect(); return r.width < 43.5 || r.height < 43.5; })
@@ -39,7 +40,7 @@ const name = process.env.BROWSER ?? "chromium";
           }
         }
         const sideways = [...document.querySelectorAll(".scroll")].filter((e) => e.scrollWidth > e.clientWidth && innerWidth < 641).length;
-        return { sideways, small, broken_words, login: [...document.querySelectorAll('header a[href$="/auth/login"]')].filter(seen).length, title1: parseFloat(getComputedStyle(document.querySelector("h1")).fontSize), h1: document.querySelectorAll("h1").length, wide: document.documentElement.scrollWidth - innerWidth, broken: [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src), lang: document.documentElement.lang, title: document.title };
+        return { sideways, small, broken_words, login: [...document.querySelectorAll('header a[href$="/auth/login"]')].filter(seen).length, title1: parseFloat(getComputedStyle(document.querySelector("h1")).fontSize), h1: document.querySelectorAll("h1").length, wide: document.documentElement.scrollWidth - innerWidth, broken: missing, lang: document.documentElement.lang, title: document.title };
       });
       assert.deepEqual([s.h1, s.broken, s.lang], [1, [], l], l + p); assert(s.wide <= 0, `${l}${p} sticks out ${s.wide}px at ${width}`); assert(s.title.length > 3);
       assert.equal(s.login, 1, `${l}${p} has no way to log in at ${width}`); assert.deepEqual([s.small, s.broken_words, s.sideways], [[], [], 0], `${l}${p} at ${width}`);
@@ -105,48 +106,45 @@ const name = process.env.BROWSER ?? "chromium";
       assert.doesNotMatch(text, /\bkassa|bordskassa|point of sale|\bPOS\b/i, l + p);
     }
     await page.goto(`${base}/${l}`); await page.evaluate(() => document.fonts.ready);
-    const seen = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { trial: r(".opening .button.go").bottom, film: innerHeight - r(".film-stage").top }; });
+    const seen = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { trial: r(".opening .button.go").bottom, film: innerHeight - r(".film").top }; });
     assert(seen.trial <= height && seen.film >= 240, `first screen at ${width}x${height} ${l}: ${JSON.stringify(seen)}`);
     await page.context().close();
   }
   console.log("first screen: passed");
 
-  // The film: runs by itself, stops when paused and when off screen, opens at any chapter, and tells the truth about the order.
+  // The film: runs by itself, its cards say what is seen, it can be paused, rests off screen, and keeps still if asked to.
   {
     const page = await visit(); await page.goto(base + "/sv");
-    const place = () => page.locator('[data-part="world"]').getAttribute("transform"), walker = () => page.locator('[data-part="worker-front"]').getAttribute("transform");
-    await page.waitForFunction(() => document.querySelector(".film-play").dataset.playing === "true");
-    const a = await walker(); await page.waitForTimeout(500); assert.notEqual(await walker(), a, "the film does not run");
-    await page.locator(".film-bar li button").nth(2).click(); await page.waitForTimeout(100);
-    assert.equal(await page.locator('.film-bar [aria-current="step"]').innerText(), "Kör ut"); assert.match(await page.locator(".film-says").innerText(), /på väg till kunden/);
-    await page.locator(".film-play").focus(); await page.keyboard.press("Enter"); const still = await walker(); await page.waitForTimeout(400); assert.equal(await walker(), still, "paused, yet it moves");
-    await page.locator(".film-bar li button").nth(4).click(); assert.match(plainSpaces(await page.locator('[data-part="invoice"]').textContent()), /Faktura 1042.*2 766,10 kr.*BETALD/);
-    assert(Number(await page.locator('[data-part="stamp"]').getAttribute("opacity")) === 1);
-    await page.locator(".film-play").click(); await page.locator(".film-bar li button").nth(2).click();
-    await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" })); await page.waitForTimeout(300); const away = await place(); await page.waitForTimeout(500); assert.equal(await place(), away, "it runs while nobody can see it");
-    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.waitForTimeout(500); assert.notEqual(await place(), away, "it does not go on when seen again");
+    const at = () => page.locator(".film video").evaluate((v) => v.currentTime);
+    await page.waitForFunction(() => document.querySelector(".film video").currentTime > 1.2 && document.querySelector(".film-play").dataset.playing === "true");
+    await page.waitForFunction(() => /[1-5] av 5 kartonger skannade/.test(document.querySelector(".film-card[data-show=true]")?.textContent ?? ""));
+    await page.locator(".film video").evaluate((v) => { v.currentTime = 9.3; });
+    await page.waitForFunction(() => /Faktura 1042.?2.766,10.kr.*Betald/.test([...document.querySelectorAll(".film-card[data-show=true]")].map((e) => e.textContent).join("")));
+    await page.locator(".film-play").focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(150); const still = await at(); await page.waitForTimeout(400); assert.equal(await at(), still, "paused, yet it runs");
+    await page.locator(".film-play").click(); await page.waitForTimeout(300); assert.notEqual(await at(), still);
+    await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" })); await page.waitForTimeout(400); const away = await at(); await page.waitForTimeout(400); assert.equal(await at(), away, "it runs while nobody can see it");
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.waitForTimeout(500); assert.notEqual(await at(), away, "it does not go on when seen again");
     // Each small picture plays when it is seen.
     await page.locator(".ledger .scene").first().scrollIntoViewIfNeeded(); await page.waitForFunction(() => document.querySelector(".ledger .scene").hasAttribute("data-run"));
     assert.equal(await page.locator(".ledger .scene").count(), 6);
     await page.goto(base + "/sv/modules/inventory"); await page.waitForFunction(() => document.querySelector(".scene.large").hasAttribute("data-run"), null, { timeout: 2500 }); await page.context().close();
     const calm = await visit({ reducedMotion: "reduce" }); await calm.goto(base + "/sv"); await calm.waitForTimeout(500);
-    const part = () => calm.locator('[data-part="worker-front"]').getAttribute("transform"), stands = await part(); await calm.waitForTimeout(400); assert.equal(await part(), stands, "it moves although less motion was asked for");
-    await calm.locator(".film-bar li button").nth(4).click(); assert.equal(await calm.locator('.film-bar [aria-current="step"]').innerText(), "Få betalt"); await calm.context().close();
+    assert(await calm.locator(".film video").evaluate((v) => v.paused && !v.src), "it plays although less motion was asked for"); assert(await calm.locator(".film img").evaluate((i) => i.naturalWidth > 0)); await calm.context().close();
   }
   console.log("the film: passed");
 
-  // The pages answer: a press throws cartons that go away again, the belt follows the scroll, the van brings the next page, also
+  // The pages answer: a press throws cartons that go away again, the belt follows the scroll, the curtain brings the next page, also
   // by keyboard and from the menu, and the curtain never stays. With less motion asked for, links just open.
   {
-    const page = await visit(); await page.goto(base + "/sv"); await page.waitForTimeout(400);
-    await page.locator(".film-bar li button").first().click(); await page.waitForSelector("canvas.burst"); await page.waitForSelector("canvas.burst", { state: "detached", timeout: 6000 });
+    const page = await visit(); await page.goto(base + "/sv"); await page.waitForFunction(() => document.querySelector(".film-play").dataset.playing === "true");
+    await page.locator(".film-play").click(); await page.waitForSelector("canvas.burst"); await page.waitForSelector("canvas.burst", { state: "detached", timeout: 6000 });
     const belt = () => page.locator(".belt-goods").first().evaluate((e) => e.style.transform); await page.mouse.wheel(0, 500); await page.waitForTimeout(400); const one = await belt(); await page.mouse.wheel(0, 500); await page.waitForTimeout(300); assert.notEqual(await belt(), one, "the belt stands still");
     const clear = () => page.waitForFunction(() => !document.querySelector(".wipe")?.matches(":popover-open"), null, { timeout: 5000 });
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.click('.top-links a[href$="/sv/pricing"]'); await page.waitForURL("**/sv/pricing"); await clear();
     await page.locator('.top-links a[href$="/sv/demo"]').focus(); await page.keyboard.press("Enter"); await page.waitForURL("**/sv/demo"); await clear();
     await page.click(".top .menu-button"); await page.click('dialog.menu a[href$="/sv/modules/pos"]'); await page.waitForURL("**/sv/modules/pos"); await clear(); assert(!(await page.locator("dialog.menu").isVisible()));
     await page.goBack(); await page.waitForURL("**/sv/demo"); await clear(); await page.context().close();
-    const quiet = await visit({ reducedMotion: "reduce" }); await quiet.goto(base + "/en"); await quiet.locator(".film-bar li button").first().click(); assert.equal(await quiet.locator("canvas.burst").count(), 0);
+    const quiet = await visit({ reducedMotion: "reduce" }); await quiet.goto(base + "/en"); await quiet.locator(".film-play").click(); assert.equal(await quiet.locator("canvas.burst").count(), 0);
     await quiet.click('.top-links a[href$="/en/pricing"]'); await quiet.waitForURL("**/en/pricing"); await quiet.context().close();
   }
   console.log("pages that answer: passed");
