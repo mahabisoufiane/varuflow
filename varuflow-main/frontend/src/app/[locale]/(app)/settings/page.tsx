@@ -578,25 +578,60 @@ export default function SettingsPage() {
 }
 
 /* ── Billing tab ─────────────────────────────────────────────────────────── */
+type BillingPath = "/api/billing/checkout" | "/api/billing/portal";
+/** A billing action waiting for the owner's second-factor code. */
+type MfaStep = { path: BillingPath; methods: string[] };
+
 function BillingTab({ plan }: { plan: string }) {
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState<string | null>(null);
+  const [mfa, setMfa]         = useState<MfaStep | null>(null);
+  const [code, setCode]       = useState("");
 
-  async function handleUpgrade() {
-    setLoading(true); setError(null);
+  async function openBilling(path: BillingPath, headers?: Record<string, string>) {
+    const res = await api.post<{ url: string }>(path, {}, headers);
+    window.location.href = res.url;
+  }
+
+  async function start(path: BillingPath, fallback: string) {
+    setLoading(true); setError(null); setMfa(null); setCode("");
     try {
-      const res = await api.post<{ url: string }>("/api/billing/checkout", {});
-      window.location.href = res.url;
-    } catch (e: unknown) { setError((e as Error).message ?? "Failed to open checkout"); }
+      await openBilling(path);
+    } catch (e: unknown) {
+      const err = e as Error & { code?: string; methods?: string[] };
+      if (err.code === "MFA_REQUIRED") setMfa({ path, methods: err.methods ?? [] });
+      else setError(err.message ?? fallback);
+    }
     finally { setLoading(false); }
   }
 
-  async function handlePortal() {
+  const handleUpgrade = () => start("/api/billing/checkout", "Failed to open checkout");
+  const handlePortal  = () => start("/api/billing/portal", "Failed to open portal");
+
+  async function handleCode(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!mfa) return;
     setLoading(true); setError(null);
     try {
-      const res = await api.post<{ url: string }>("/api/billing/portal", {});
-      window.location.href = res.url;
-    } catch (e: unknown) { setError((e as Error).message ?? "Failed to open portal"); }
+      let headers: Record<string, string> | undefined = { "X-TOTP-Code": code };
+      if (mfa.methods.includes("supabase")) {
+        const supabase = createClient();
+        const { data, error: listError } = await supabase.auth.mfa.listFactors();
+        if (listError) throw listError;
+        const factor = data.totp[0];
+        if (factor) {
+          // Verifying upgrades the session to aal2; the retry carries the new token.
+          const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+          if (verifyError) throw verifyError;
+          headers = undefined;
+        } else if (!mfa.methods.includes("app_totp")) {
+          throw new Error("Your second factor is not an authenticator app. Contact support to manage billing.");
+        }
+      }
+      await openBilling(mfa.path, headers);
+    } catch (e: unknown) {
+      setError((e as Error).message ?? "Could not verify the code");
+    }
     finally { setLoading(false); }
   }
 
@@ -653,7 +688,29 @@ function BillingTab({ plan }: { plan: string }) {
           </button>
         )}
 
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {mfa && (
+          <form onSubmit={handleCode} className="space-y-2">
+            <Label htmlFor="billing-mfa-code">Two-factor code</Label>
+            <p className="text-xs vf-text-m">Enter the 6-digit code from your authenticator app to manage billing.</p>
+            <div className="flex items-center gap-2">
+              <input
+                id="billing-mfa-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                autoFocus
+                className="vf-input w-32"
+              />
+              <button type="submit" disabled={loading || code.length !== 6} className="vf-btn disabled:opacity-50">
+                {loading ? "Checking…" : "Verify"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
       </div>
     </div>
   );

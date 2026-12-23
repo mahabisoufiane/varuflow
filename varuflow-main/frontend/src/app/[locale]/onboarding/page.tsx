@@ -246,7 +246,13 @@ export default function OnboardingPage() {
         });
         if (!res.ok) {
           const b = await res.json().catch(() => ({}));
-          throw new Error(b.detail ?? "Checkout failed. Please try again or contact support.");
+          if (b.detail?.code === "MFA_REQUIRED") {
+            throw new Error("Your account uses two-factor authentication. Finish the upgrade under Settings → Billing.");
+          }
+          throw new Error(
+            (typeof b.detail === "string" ? b.detail : b.detail?.message)
+              ?? "Checkout failed. Please try again or contact support.",
+          );
         }
         const { url } = await res.json();
         window.location.href = url;
