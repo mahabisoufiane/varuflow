@@ -123,7 +123,7 @@ export default function SegmentDetailPage() {
   }
 
   function exportCsv() {
-    window.open(api.downloadUrl(`/api/segments/${id}/export.csv`), "_blank");
+    api.downloadBlob(`/api/segments/${id}/export.csv`, "segment.csv").catch(() => {});
   }
 
   if (!seg) {

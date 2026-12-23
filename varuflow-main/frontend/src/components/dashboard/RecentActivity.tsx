@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { intlLocale, timeAgoParts } from "@/lib/intl-format";
 import { cn } from "@/lib/utils";
 
 type ActivityType =
@@ -38,19 +39,16 @@ const ICONS: Record<ActivityType, LucideIcon> = {
   new_customer:            UserPlus,
 };
 
-function timeAgo(iso: string): string {
-  const delta = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (delta < 60)      return `${Math.floor(delta)}s`;
-  if (delta < 3600)    return `${Math.floor(delta / 60)}m`;
-  if (delta < 86_400)  return `${Math.floor(delta / 3600)}h`;
-  return `${Math.floor(delta / 86_400)}d`;
-}
-
 export default function RecentActivity() {
   const t = useTranslations();
   const locale = useLocale();
   const [items, setItems] = useState<ActivityItem[] | null>(null);
   const [denied, setDenied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const timeAgo = (iso: string) => {
+    const { key, n } = timeAgoParts(iso);
+    return t(key, { n });
+  };
 
   useEffect(() => {
     (async () => {
@@ -60,7 +58,7 @@ export default function RecentActivity() {
       } catch (e) {
         const msg = (e as Error).message ?? "";
         if (msg.includes("403") || msg.toLowerCase().includes("plan")) setDenied(true);
-        else setItems([]);
+        else setFailed(true);
       }
     })();
   }, []);
@@ -75,7 +73,9 @@ export default function RecentActivity() {
           {t("dashboard.view_all")}
         </Link>
       </div>
-      {items === null ? (
+      {failed ? (
+        <p role="alert" className="py-4 text-center text-xs text-[var(--vf-danger)]">{t("app.common.couldNotLoad")}</p>
+      ) : items === null ? (
         <ul className="space-y-3">
           {[0, 1, 2].map((i) => (
             <li key={i} className="flex items-center gap-3">
@@ -108,7 +108,7 @@ export default function RecentActivity() {
                       isRevenue ? "text-emerald-600" : "text-gray-900 dark:text-white",
                     )}
                   >
-                    {Number(a.amount_sek).toLocaleString("sv-SE")} kr
+                    {Number(a.amount_sek).toLocaleString(intlLocale(locale))} kr
                   </span>
                 )}
               </li>

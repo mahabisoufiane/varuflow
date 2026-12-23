@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 import pageStyles from "./page.module.scss";
 
 const STATUS_TABS = ["all", "open", "in_review", "resolved", "escalated"] as const;
@@ -52,7 +53,7 @@ interface Dispute {
 interface DisputeMessage {
   id: string;
   sender_type: string;
-  sender_name: string;
+  sender_name: string | null;
   body: string;
   created_at: string;
 }
@@ -62,6 +63,7 @@ export default function DisputesPage() {
   const [statusFilter, setStatusFilter] = useState<DisputeStatus>("all");
   const [selectedDispute, setSelectedDispute] = useState<Dispute | null>(null);
   const [messages, setMessages] = useState<DisputeMessage[]>([]);
+  const [messagesFailed, setMessagesFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -96,14 +98,13 @@ export default function DisputesPage() {
   async function loadDetail(dispute: Dispute) {
     setSelectedDispute(dispute);
     try {
-      const [detail, msgs] = await Promise.all([
-        api.get<Dispute>(`/api/disputes/${dispute.id}`).catch(() => null),
-        api.get<DisputeMessage[]>(`/api/disputes/${dispute.id}/messages`).catch(() => [] as DisputeMessage[]),
-      ]);
-      if (detail) setSelectedDispute(detail);
-      setMessages(msgs);
+      const detail = await api.get<Dispute & { messages: DisputeMessage[] }>(`/api/disputes/${dispute.id}`);
+      setSelectedDispute(detail);
+      setMessages(detail.messages);
+      setMessagesFailed(false);
     } catch {
-      // non-fatal
+      setMessages([]);
+      setMessagesFailed(true);
     }
   }
 
@@ -319,7 +320,8 @@ export default function DisputesPage() {
                 {/* Messages */}
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Messages</p>
-                  {messages.length === 0 && (
+                  {messagesFailed && <LoadError onRetry={() => loadDetail(selectedDispute)} />}
+                  {!messagesFailed && messages.length === 0 && (
                     <p className="text-sm text-muted-foreground">No messages yet.</p>
                   )}
                   {messages.map((m) => (

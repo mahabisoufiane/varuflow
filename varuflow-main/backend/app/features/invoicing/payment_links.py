@@ -1,8 +1,6 @@
 """Invoicing routes: Stripe payment links + invoice payment webhook."""
 import logging
 import uuid
-from datetime import date
-from decimal import Decimal
 
 from fastapi import (
     APIRouter,
@@ -11,8 +9,7 @@ from fastapi import (
     Request,
 )
 from pydantic import BaseModel
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,9 +18,10 @@ from app.middleware.auth import get_current_member
 from .models import (
     Invoice,
     InvoiceStatus,
-    Payment,
-    PaymentMethod,
 )
+
+from app.services.invoice_balance import invoice_due
+from app.services.stripe_events import book_invoice_payment, is_invoice_payment, verified_event
 
 from ._shared import (
     _check_invoice_email_cooldown,
@@ -32,6 +30,9 @@ from ._shared import (
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+# Stripe counts these in hundredths. Others (JPY, KWD) count differently and would be charged wrongly.
+_TWO_DECIMALS = {"sek", "eur", "nok", "dkk", "gbp", "usd", "chf", "pln", "czk", "ron", "sar", "aed", "qar", "mad", "egp"}
 
 
 # ── Stripe payment link ────────────────────────────────────────────────────────
@@ -102,7 +103,12 @@ async def create_payment_link(
             _stripe_early.api_key = settings.STRIPE_SECRET_KEY
             try:
                 existing = _stripe_early.checkout.Session.retrieve(inv.stripe_checkout_session_id)
-                existing_status = (existing or {}).get("status")
+                existing_status = existing["status"]
+                same = existing["amount_total"] == int(await invoice_due(db, inv) * 100)
+                if existing_status == "open" and not same:
+                    # A payment or a credit note changed the amount since the link was made.
+                    _stripe_early.checkout.Session.expire(inv.stripe_checkout_session_id)
+                    existing_status = "expired"
                 if existing_status == "open":
                     return PaymentLinkOut(url=inv.stripe_payment_link_url, status="pending")
                 if existing_status == "complete":
@@ -153,26 +159,26 @@ async def create_payment_link(
         # and this point — we hold the row lock but payments may have
         # been recorded inside the same transaction window by an earlier
         # call that already committed).
-        existing_paid_result = await db.scalar(
-            select(func.coalesce(func.sum(Payment.amount), 0)).where(
-                Payment.invoice_id == invoice_id
-            )
-        )
-        existing_paid = Decimal(str(existing_paid_result or 0))
-        remaining = inv.total_sek - existing_paid
+        # Credit notes and an invoiced deposit lower it too.
+        remaining = await invoice_due(db, inv)
         if remaining <= 0:
             raise HTTPException(
                 status_code=422,
                 detail="Invoice is already fully paid — no payment link needed.",
             )
-        amount_ore = int(remaining * 100)  # SEK → öre, remaining balance only
+        currency = (inv.currency or "SEK").lower()
+        if currency not in _TWO_DECIMALS:
+            raise HTTPException(status_code=422, detail=f"Payment links cannot be made in {inv.currency}")
+        amount_ore = int(remaining * 100)  # remaining balance, in the invoice's currency
+        # Where the customer lands. They have no login, so it is a public page.
+        paid_page = f"{settings.FRONTEND_URL}/{'sv' if currency == 'sek' else 'en'}/invoice-paid"
         try:
             session = stripe.checkout.Session.create(
                 mode="payment",
-                currency="sek",
+                currency=currency,
                 line_items=[{
                     "price_data": {
-                        "currency": "sek",
+                        "currency": currency,
                         "unit_amount": amount_ore,
                         "product_data": {
                             "name": f"Invoice {inv.invoice_number}",
@@ -183,10 +189,10 @@ async def create_payment_link(
                 }],
                 customer_email=inv.customer.email,
                 metadata={"invoice_id": str(inv.id), "org_id": str(org_id)},
-                success_url=f"{settings.PORTAL_BASE_URL}/invoices/{inv.id}?paid=1",
-                cancel_url=f"{settings.PORTAL_BASE_URL}/invoices/{inv.id}",
+                success_url=paid_page,
+                cancel_url=f"{paid_page}?cancelled=1",
             )
-        except stripe.error.StripeError as e:
+        except stripe.StripeError as e:
             log.error(
                 "payment_link stripe_error | org_id=%s | invoice=%s | err=%s",
                 org_id, invoice_id, str(e),
@@ -217,6 +223,7 @@ async def create_payment_link(
                 # confusing the customer and breaking reconciliation
                 # with their own accounts-payable records.
                 total_sek=f"{remaining:.2f}",
+                currency=inv.currency,
                 due_date=str(inv.due_date),
                 payment_url=session.url,
                 org_name=_org_name,
@@ -253,148 +260,29 @@ async def get_payment_link(
 
 
 # ── Stripe webhook (invoice payment) ──────────────────────────────────────────
+# On its own router: the other one asks for a login, which Stripe does not have.
 
-@router.post("/webhooks/stripe", status_code=200)
+public_router = APIRouter(prefix="/api/invoicing", tags=["invoicing"])
+
+
+@public_router.post("/webhooks/stripe", status_code=200)
 async def stripe_invoice_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Handle Stripe payment.succeeded → auto-mark invoice as PAID."""
+    """Book invoice payments. The billing webhook does the same, so one Stripe endpoint is enough."""
     from app.config import settings
-    from app.features.billing.billing import StripeProcessedEvent
 
-    if not settings.STRIPE_WEBHOOK_SECRET:
+    secrets = [settings.STRIPE_INVOICE_WEBHOOK_SECRET, settings.STRIPE_WEBHOOK_SECRET]
+    if not any(secrets):
         raise HTTPException(status_code=503, detail="Webhook secret not configured")
-
-    import stripe
-    stripe.api_key = settings.STRIPE_SECRET_KEY
-    payload = await request.body()
-    # DoS guard — real Stripe events are well under 256 KB
-    if len(payload) > 256 * 1024:
-        raise HTTPException(status_code=413, detail="Payload too large")
-    sig = request.headers.get("stripe-signature", "")
-
-    try:
-        event = stripe.Webhook.construct_event(payload, sig, settings.STRIPE_WEBHOOK_SECRET)
-    except stripe.error.SignatureVerificationError:
-        raise HTTPException(status_code=400, detail="Invalid signature")
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid payload")
-
-    event_id = event.get("id") or ""
-    if not event_id:
-        raise HTTPException(status_code=400, detail="Missing event id")
-
-    # Idempotency: insert-first with ON CONFLICT DO NOTHING so two concurrent
-    # deliveries of the same event_id cannot both pass the check and both
-    # mark the invoice PAID. Only the INSERT that actually wrote the row
-    # proceeds; the loser returns duplicate=True without side effects.
-    from sqlalchemy.dialects.postgresql import insert as pg_insert
-    ins = (
-        pg_insert(StripeProcessedEvent.__table__)
-        .values(event_id=event_id)
-        .on_conflict_do_nothing(index_elements=["event_id"])
-    )
-    result = await db.execute(ins)
-    if result.rowcount == 0:
-        await db.commit()
-        return {"received": True, "duplicate": True}
-
-    processing_ok = True
-    try:
-        if event["type"] == "checkout.session.completed":
-            session_obj = event["data"]["object"]
-            invoice_id_str = session_obj.get("metadata", {}).get("invoice_id")
-            if invoice_id_str:
-                try:
-                    inv_id = uuid.UUID(invoice_id_str)
-                except ValueError:
-                    inv_id = None
-                if inv_id:
-                    # Fetch org_id from webhook metadata for defense-in-depth.
-                    # Stripe signature already proves the payload is authentic,
-                    # but filtering by org_id prevents cross-org mark-as-paid
-                    # if the signing secret were ever rotated late.
-                    org_id_str = session_obj.get("metadata", {}).get("org_id")
-                    org_id_filter = []
-                    if org_id_str:
-                        try:
-                            org_id_filter = [Invoice.org_id == uuid.UUID(org_id_str)]
-                        except ValueError:
-                            pass
-                    # Row-lock the invoice so concurrent webhook deliveries
-                    # for the same invoice (e.g. checkout.session.completed
-                    # followed closely by payment_intent.succeeded) can't
-                    # both double-mark or double-insert payments.
-                    inv = await db.scalar(
-                        select(Invoice)
-                        .where(Invoice.id == inv_id, *org_id_filter)
-                        .with_for_update()
-                    )
-                    if inv and inv.status != InvoiceStatus.PAID:
-                        inv.status = InvoiceStatus.PAID
-                        inv.stripe_payment_link_status = "paid"
-                        # Record the payment so it appears in /payments and
-                        # the aging report reflects the collected amount.
-                        # Bokföringslagen requires a trackable payment row;
-                        # silently flipping status leaves an accounting gap.
-                        amount_ore = session_obj.get("amount_total")
-                        paid_amount = (
-                            Decimal(str(amount_ore)) / Decimal("100")
-                            if amount_ore is not None
-                            else inv.total_sek
-                        )
-                        db.add(
-                            Payment(
-                                org_id=inv.org_id,
-                                invoice_id=inv.id,
-                                amount=paid_amount,
-                                payment_date=date.today(),
-                                # Stripe payments are card transactions and
-                                # `PaymentMethod` only has BANK_TRANSFER /
-                                # CARD / CASH / OTHER — "stripe" is not a
-                                # valid enum value. The webhook previously
-                                # passed `payment_method=...` and `note=...`
-                                # which aren't columns on Payment, causing
-                                # a silent TypeError that the outer except
-                                # swallowed — invoices never actually got
-                                # marked PAID in production. Use the real
-                                # column names + a valid enum + reference.
-                                method=PaymentMethod.CARD,
-                                reference=f"stripe:{event_id}"[:255],
-                            )
-                        )
-                    elif inv and inv.status == InvoiceStatus.PAID:
-                        # Already paid — ensure the payment_link status
-                        # stays consistent but don't insert a second Payment.
-                        inv.stripe_payment_link_status = "paid"
-    except Exception:
-        # Do NOT swallow silently-and-commit: if we persist the
-        # StripeProcessedEvent marker while the invoice update failed,
-        # Stripe will treat the event as delivered (we returned 200) and
-        # never retry, so the invoice stays UNPAID forever even though the
-        # customer was charged. Instead roll back BOTH the idempotency row
-        # and any partial invoice writes, and surface a 500 so Stripe
-        # retries the event within its replay window.
-        import logging
-        logging.getLogger(__name__).exception(
-            "stripe invoice webhook: processing error | event_id=%s", event_id,
-        )
-        processing_ok = False
-
-    if not processing_ok:
-        await db.rollback()
-        raise HTTPException(
-            status_code=500, detail="Webhook processing failed; will be retried"
-        )
-
-    # Commit both the idempotency row and any invoice update together.
-    try:
-        await db.commit()
-    except IntegrityError:
-        # Defence-in-depth: another race we didn't catch above.
-        await db.rollback()
-
+    event = verified_event(await request.body(), request.headers.get("stripe-signature", ""), secrets)
+    if is_invoice_payment(event):
+        try:
+            await book_invoice_payment(db, event["data"]["object"])
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            log.exception("stripe invoice webhook failed | event_id=%s", event["id"])
+            raise HTTPException(status_code=500, detail="Webhook processing failed; will be retried")
     return {"received": True}
-
-

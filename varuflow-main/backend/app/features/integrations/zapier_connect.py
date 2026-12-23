@@ -237,7 +237,6 @@ async def action_create_invoice(
             invoice_number=inv_num,
             status=InvoiceStatus.DRAFT,
             issue_date=now.date(),
-            currency="SEK",
             subtotal=body.amount,
             vat_amount=Decimal("0"),
             total_sek=body.amount,

@@ -92,7 +92,7 @@ class AppointmentReschedule(BaseModel):
 
 
 class AppointmentStatusUpdate(BaseModel):
-    status: str = Field(..., pattern="^(booked|confirmed|completed|cancelled|no_show)$")
+    status: str = Field(..., pattern="^(booked|confirmed|checked_in|completed|cancelled|no_show)$")
 
 
 # ── Slot availability ───────────────────────────────────────────────

@@ -24,7 +24,8 @@ class ProductCreate(BaseModel):
     sku: str = Field(..., min_length=1, max_length=100)
     category: str | None = Field(None, max_length=100)
     unit: str = Field("st", max_length=50)
-    purchase_price: PositiveDecimal
+    # Unknown when the first products are typed in, so it may be left at 0.
+    purchase_price: Decimal = Field(Decimal("0"), ge=0, le=Decimal("1000000"))
     sell_price: PositiveDecimal
     tax_rate: Decimal = Field(Decimal("25.00"), ge=0, le=100)
     description: str | None = Field(None, max_length=2000)
@@ -46,7 +47,7 @@ class ProductUpdate(BaseModel):
     sku: str | None = Field(None, min_length=1, max_length=100)
     category: str | None = Field(None, max_length=100)
     unit: str | None = Field(None, max_length=50)
-    purchase_price: PositiveDecimal | None = None
+    purchase_price: Decimal | None = Field(None, ge=0, le=Decimal("1000000"))
     sell_price: PositiveDecimal | None = None
     tax_rate: Decimal | None = Field(None, ge=0, le=100)
     description: str | None = Field(None, max_length=2000)

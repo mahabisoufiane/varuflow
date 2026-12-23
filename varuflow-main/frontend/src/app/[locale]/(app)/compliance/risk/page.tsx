@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { PlusCircle, Shield, RefreshCw, Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import styles from "./page.module.scss";
 
 interface Risk {
@@ -76,6 +77,7 @@ export default function RiskRegisterPage() {
 
   const [risks, setRisks] = useState<Risk[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [showNew, setShowNew] = useState(false);
@@ -99,9 +101,11 @@ export default function RiskRegisterPage() {
       if (!token) { router.push(`/${locale}/auth/login`); return; }
       const res = await fetch(apiUrl("/api/risk"), { headers: { Authorization: `Bearer ${token}` } });
       if (res.status === 401) { router.push(`/${locale}/auth/login`); return; }
-      if (res.ok) setRisks(await res.json());
+      if (!res.ok) throw new Error(`risk register answered ${res.status}`);
+      setRisks(await res.json());
+      setFailed(false);
     } catch {
-      toast.error("Failed to load risk register");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -254,6 +258,8 @@ export default function RiskRegisterPage() {
       {/* Risk list */}
       {loading && risks.length === 0 ? (
         <div className="text-center py-12"><RefreshCw className="h-6 w-6 animate-spin mx-auto text-muted-foreground" /></div>
+      ) : failed ? (
+        <LoadError onRetry={load} />
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border bg-white p-12 text-center shadow-sm">
           <Shield className="h-10 w-10 text-muted-foreground mx-auto mb-3" />

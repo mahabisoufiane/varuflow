@@ -58,6 +58,7 @@ async def send_invoice_email(
     due_date: str,
     pdf_bytes: bytes,
     org_name: str,
+    currency: str = "SEK",
 ) -> bool:
     """Send an invoice PDF by email. Returns True on success, False if not configured."""
     if not settings.RESEND_API_KEY:
@@ -73,7 +74,7 @@ async def send_invoice_email(
         <div style="font-family:sans-serif;max-width:560px;margin:0 auto">
           <h2 style="color:#1a2332">Invoice {_h(invoice_number)}</h2>
           <p>Dear {_h(customer_name)},</p>
-          <p>Please find attached your invoice for <strong>{_h(total_sek)} SEK</strong>, due by <strong>{_h(due_date)}</strong>.</p>
+          <p>Please find attached your invoice for <strong>{_h(total_sek)} {_h(currency)}</strong>, due by <strong>{_h(due_date)}</strong>.</p>
           <p style="margin-top:32px;color:#888;font-size:12px">
             Sent via Varuflow · If you have questions, please reply to this email.
           </p>
@@ -201,6 +202,7 @@ async def _send_overdue_reminder(
     days_overdue: int,
     payment_url: str | None,
     org_name: str,
+    currency: str = "SEK",
 ) -> bool:
     """Send an overdue invoice reminder. Returns True on success, False if not configured."""
     if not settings.RESEND_API_KEY:
@@ -211,7 +213,7 @@ async def _send_overdue_reminder(
         pay_button = f"""
           <p style="margin:24px 0">
             <a href="{_h(payment_url)}" style="background:#dc2626;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600">
-              Pay now — {_h(total_sek)} SEK
+              Pay now — {_h(total_sek)} {_h(currency)}
             </a>
           </p>"""
 
@@ -229,7 +231,7 @@ async def _send_overdue_reminder(
           <p>Dear {_h(customer_name)},</p>
           <p>
             This is a reminder that invoice <strong>{_h(invoice_number)}</strong> for
-            <strong>{_h(total_sek)} SEK</strong> was due on <strong>{_h(due_date)}</strong>
+            <strong>{_h(total_sek)} {_h(currency)}</strong> was due on <strong>{_h(due_date)}</strong>
             and is now <strong>{days_overdue} days overdue</strong>.
           </p>
           {pay_button}
@@ -459,6 +461,7 @@ async def send_payment_link_email(
     due_date: str,
     payment_url: str,
     org_name: str,
+    currency: str = "SEK",
 ) -> bool:
     """Send a Stripe payment link email. Returns True on success, False if not configured."""
     if not settings.RESEND_API_KEY:
@@ -472,7 +475,7 @@ async def send_payment_link_email(
         <div style="font-family:sans-serif;max-width:560px;margin:0 auto">
           <h2 style="color:#1a2332">Invoice {_h(invoice_number)}</h2>
           <p>Dear {_h(customer_name)},</p>
-          <p>Your invoice for <strong>{_h(total_sek)} SEK</strong> is due by <strong>{_h(due_date)}</strong>.</p>
+          <p>Your invoice for <strong>{_h(total_sek)} {_h(currency)}</strong> is due by <strong>{_h(due_date)}</strong>.</p>
           <p style="margin:24px 0">
             <a href="{_h(payment_url)}" style="background:#1a2332;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600">
               Pay now
@@ -559,26 +562,26 @@ _DUNNING_BODIES = {
     1: (
         "<p>Hej {customer_name},</p>"
         "<p>Faktura <strong>{invoice_number}</strong> på "
-        "<strong>{amount} SEK</strong> förföll {days_overdue} dagar sedan. "
+        "<strong>{amount}</strong> förföll {days_overdue} dagar sedan. "
         "Vänligen betala snarast om du inte redan gjort det.</p>"
     ),
     2: (
         "<p>Hej {customer_name},</p>"
         "<p>Vi har ännu inte mottagit betalning för faktura "
-        "<strong>{invoice_number}</strong> (<strong>{amount} SEK</strong>), "
+        "<strong>{invoice_number}</strong> (<strong>{amount}</strong>), "
         "som är <strong>{days_overdue} dagar</strong> försenad. "
         "Kontakta oss om det finns en fråga kring betalningen.</p>"
     ),
     3: (
         "<p>Hej {customer_name},</p>"
         "<p>Detta är vår <strong>slutliga påminnelse</strong> gällande "
-        "faktura <strong>{invoice_number}</strong> på <strong>{amount} SEK</strong>, "
+        "faktura <strong>{invoice_number}</strong> på <strong>{amount}</strong>, "
         "nu {days_overdue} dagar försenad. Om betalning inte inkommit inom "
         "7 dagar kommer ärendet att lämnas till inkasso.</p>"
     ),
     4: (
         "<p>Hej {customer_name},</p>"
-        "<p>Faktura <strong>{invoice_number}</strong> på <strong>{amount} SEK</strong> "
+        "<p>Faktura <strong>{invoice_number}</strong> på <strong>{amount}</strong> "
         "är nu {days_overdue} dagar försenad och kommer att överlämnas till "
         "inkasso inom kort. Lagstadgade påminnelse- och inkassoavgifter "
         "(enligt inkassolagen) kan tillkomma.</p>"
@@ -595,6 +598,7 @@ async def send_dunning_email(
     days_overdue: int,
     stage: int,
     org_name: str,
+    currency: str = "SEK",
 ) -> bool:
     """Send a dunning reminder at ``stage`` 1-4.
 
@@ -612,7 +616,7 @@ async def send_dunning_email(
     body_html = _DUNNING_BODIES[stage].format(
         customer_name=_h(customer_name),
         invoice_number=_h(invoice_number),
-        amount=_h(amount_sek),
+        amount=_h(f"{amount_sek} {currency}"),
         days_overdue=days_overdue,
     )
     full_html = f"""
@@ -676,6 +680,7 @@ async def send_order_confirmation_email(
     total_sek: str,
     lines: list[dict],
     org_name: str,
+    currency: str = "SEK",
 ) -> bool:
     """Send an order-received confirmation to the B2B customer.
 
@@ -698,7 +703,7 @@ async def send_order_confirmation_email(
              invoice once the order is confirmed by {_h(org_name)}.</p>
           {_order_lines_table(lines)}
           <p style="text-align:right;font-size:16px">
-            <strong>Total: {_h(total_sek)} SEK</strong>
+            <strong>Total: {_h(total_sek)} {_h(currency)}</strong>
           </p>
           <p style="color:#888;font-size:12px;margin-top:24px">
             Sent via Varuflow · Reply to this email if anything is wrong.
@@ -724,6 +729,7 @@ async def send_internal_order_notification_email(
     order_number: str,
     total_sek: str,
     lines: list[dict],
+    currency: str = "SEK",
 ) -> bool:
     """Notify the org's ``orders_notification_email`` that a portal
     customer has placed a new order. Returns False when Resend isn't
@@ -744,7 +750,7 @@ async def send_internal_order_notification_email(
              invoice created for your review in Varuflow.</p>
           {_order_lines_table(lines)}
           <p style="text-align:right;font-size:16px">
-            <strong>Total: {_h(total_sek)} SEK</strong>
+            <strong>Total: {_h(total_sek)} {_h(currency)}</strong>
           </p>
           <p style="color:#888;font-size:12px;margin-top:24px">
             Organisation: {_h(org_name)} · Action: open the invoice in

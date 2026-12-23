@@ -4,6 +4,7 @@
 // Purpose: Greyed-out card with upgrade CTA for features not available on the current plan.
 // Used by: feature sections that require PRO / ENTERPRISE (webhooks, white-label, etc.)
 
+import { billingUrl } from "@/lib/plan-limits";
 import Link from "next/link";
 import { Lock } from "lucide-react";
 
@@ -19,7 +20,7 @@ export function LockedFeatureCard({
   featureName,
   requiredPlan,
   description,
-  upgradeUrl = "/en/settings/billing",
+  upgradeUrl = billingUrl(),
   children,
 }: LockedFeatureCardProps) {
   return (

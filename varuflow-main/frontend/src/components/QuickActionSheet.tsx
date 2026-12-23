@@ -15,6 +15,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 import { QUICK_ACTIONS, type QuickAction, type SheetView } from "@/lib/quick-actions";
 
 interface Props {
@@ -25,7 +26,10 @@ interface Props {
 
 interface ProductMini { id: string; name: string; sku: string; }
 interface CustomerMini { id: string; company_name: string; }
-interface InvoiceMini  { id: string; invoice_number: string; total: string; due_date: string; }
+interface WarehouseMini { id: string; name: string; }
+/** Row of GET /api/invoicing/aging — `total_sek` is what is still unpaid. */
+interface InvoiceMini  { invoice_id: string; invoice_number: string; total_sek: string; due_date: string; }
+type AgingReport = Record<"current" | "days_1_30" | "days_31_60" | "days_61_90" | "days_90_plus", InvoiceMini[]>;
 
 export default function QuickActionSheet({ onClose, onScan }: Props) {
   const t = useTranslations();
@@ -110,31 +114,42 @@ function StockMovementForm({ onDone }: { onDone: () => void }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ProductMini[]>([]);
   const [picked, setPicked] = useState<ProductMini | null>(null);
+  const [warehouses, setWarehouses] = useState<WarehouseMini[]>([]);
+  const [warehouseId, setWarehouseId] = useState("");
+  const [failed, setFailed] = useState(false);
   const [direction, setDirection] = useState<"IN" | "OUT">("IN");
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // A movement always belongs to one warehouse.
+  useEffect(() => {
+    api.get<WarehouseMini[]>("/api/inventory/warehouses")
+      .then((list) => { setWarehouses(list); setWarehouseId(list[0]?.id ?? ""); })
+      .catch(() => setFailed(true));
+  }, []);
+
   useEffect(() => {
     if (!q.trim() || picked) return;
     const timer = setTimeout(async () => {
       try {
-        const list = await api.get<ProductMini[]>(
-          `/api/inventory/products?search=${encodeURIComponent(q)}`,
+        const page = await api.get<{ items: ProductMini[] }>(
+          `/api/inventory/products?limit=5&search=${encodeURIComponent(q)}`,
         );
-        setResults(list.slice(0, 5));
+        setResults(page.items);
       } catch { /* silent */ }
     }, 250);
     return () => clearTimeout(timer);
   }, [q, picked]);
 
   async function submit() {
-    if (!picked || qty < 1) return;
+    if (!picked || !warehouseId || qty < 1) return;
     setBusy(true);
     try {
-      await api.post("/api/inventory/stock-movements", {
+      await api.post("/api/inventory/movements", {
         product_id: picked.id,
-        direction,
+        warehouse_id: warehouseId,
+        type: direction,
         quantity: qty,
         note: note || null,
       });
@@ -182,6 +197,20 @@ function StockMovementForm({ onDone }: { onDone: () => void }) {
       ) : (
         <>
           <p className="rounded-lg bg-gray-50 p-3 text-sm font-medium">{picked.name}</p>
+          {failed && <LoadError />}
+          {!failed && warehouses.length === 0 && (
+            <p className="text-sm text-gray-500">{t("quickActions.no_warehouse")}</p>
+          )}
+          {warehouses.length > 0 && (
+            <select
+              aria-label={t("quickActions.warehouse")}
+              value={warehouseId}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              className="h-12 w-full rounded-lg border border-gray-300 px-3"
+            >
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -211,7 +240,7 @@ function StockMovementForm({ onDone }: { onDone: () => void }) {
           />
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !warehouseId}
             onClick={submit}
             data-testid="qa-stock-submit"
             className="h-12 w-full rounded-lg bg-emerald-600 font-semibold text-white disabled:bg-gray-300"
@@ -259,9 +288,10 @@ function QuickInvoiceForm({ onDone }: { onDone: () => void }) {
         "/api/invoicing/invoices",
         {
           customer_id: picked.id,
+          issue_date: today.toISOString().slice(0, 10),
           due_date: dueDate,
           notes: note || null,
-          line_items: [{
+          items: [{
             description: "Quick invoice",
             quantity: 1,
             unit_price: amount,
@@ -356,35 +386,36 @@ function RecordPaymentForm({ onDone }: { onDone: () => void }) {
   const t = useTranslations();
   const [invoices, setInvoices] = useState<InvoiceMini[]>([]);
   const [picked, setPicked] = useState<InvoiceMini | null>(null);
-  const [method, setMethod] = useState<"CASH" | "CARD" | "BANK">("CARD");
+  const [method, setMethod] = useState<"CASH" | "CARD" | "BANK_TRANSFER">("CARD");
   const [amount, setAmount] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
-        const list = await api.get<InvoiceMini[]>(
-          "/api/invoicing/invoices?status=unpaid&limit=10",
-        );
+        const r = await api.get<AgingReport>("/api/invoicing/aging");
+        const list = [...r.days_90_plus, ...r.days_61_90, ...r.days_31_60, ...r.days_1_30, ...r.current];
         // Most-overdue first — soonest past due_date wins.
         list.sort((a, b) => a.due_date.localeCompare(b.due_date));
-        setInvoices(list);
-      } catch { /* silent */ }
+        setInvoices(list.slice(0, 10));
+      } catch { setFailed(true); }
     })();
   }, []);
 
   function pickInvoice(inv: InvoiceMini) {
     setPicked(inv);
-    setAmount(Number(inv.total));
+    setAmount(Number(inv.total_sek));
   }
 
   async function submit() {
     if (!picked || amount <= 0) return;
     setBusy(true);
     try {
-      await api.post(`/api/invoicing/invoices/${picked.id}/pay`, {
+      await api.post(`/api/invoicing/invoices/${picked.invoice_id}/payments`, {
         amount,
-        payment_method: method,
+        payment_date: new Date().toISOString().slice(0, 10),
+        method,
       });
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         toast.success(t("quickActions.offline_queued"));
@@ -399,12 +430,14 @@ function RecordPaymentForm({ onDone }: { onDone: () => void }) {
     }
   }
 
+  if (failed) return <LoadError />;
+
   if (!picked) {
     return (
       <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
         {invoices.length === 0 && <li className="p-3 text-sm text-gray-400">—</li>}
         {invoices.map((i) => (
-          <li key={i.id}>
+          <li key={i.invoice_id}>
             <button
               type="button"
               onClick={() => pickInvoice(i)}
@@ -415,7 +448,7 @@ function RecordPaymentForm({ onDone }: { onDone: () => void }) {
                 <div className="text-xs text-gray-500">{i.due_date}</div>
               </div>
               <div className="tabular-nums text-sm font-semibold">
-                {Number(i.total).toFixed(2)} SEK
+                {Number(i.total_sek).toFixed(2)} SEK
               </div>
             </button>
           </li>
@@ -428,13 +461,13 @@ function RecordPaymentForm({ onDone }: { onDone: () => void }) {
     <div className="space-y-3">
       <p className="rounded-lg bg-gray-50 p-3 text-sm font-medium">#{picked.invoice_number}</p>
       <div className="grid grid-cols-3 gap-2">
-        {(["CASH", "CARD", "BANK"] as const).map((m) => (
+        {(["CASH", "CARD", "BANK_TRANSFER"] as const).map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => setMethod(m)}
             className={`h-12 rounded-lg border text-sm font-medium ${method === m ? "border-emerald-600 bg-emerald-600 text-white" : "border-gray-200 bg-white"}`}
-          >{m}</button>
+          >{t(`quickActions.method_${m}`)}</button>
         ))}
       </div>
       <input

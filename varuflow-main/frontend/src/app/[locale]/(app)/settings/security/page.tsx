@@ -1,21 +1,15 @@
 "use client";
 
 /**
- * Settings → Security (Item 23).
+ * Settings → Security: turn two-factor authentication on or off.
  *
- * Renders:
- *   • Enforcement banner — "your org requires MFA" when the backend says so.
- *   • TOTP setup flow: /api/auth/mfa/enable → show provisioning URI +
- *     <QRCodeSVG> → enter 6-digit code → /api/auth/mfa/confirm.
- *   • TOTP disable flow (requires current password + TOTP code).
- *
- * All mutations go through the existing /api/auth/mfa/* endpoints —
- * we don't mirror them in a new route so the audit surface stays in
- * one place (see backend/app/routers/local_auth.py).
+ * People sign in through Supabase, so the factor lives there. The endpoints under
+ * /api/auth/mfa belong to the server's own login, which this app does not use.
  */
 import { api } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { createClient } from "@/lib/supabase/client";
 import { QRCodeSVG } from "qrcode.react";
 import { useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
@@ -42,11 +36,12 @@ export default function SecuritySettingsPage() {
 
   // Setup flow state
   const [provisioningUri, setProvisioningUri] = useState<string | null>(null);
+  const [factorId, setFactorId]               = useState("");
+  const [secret, setSecret]                   = useState("");
   const [totpCode, setTotpCode]               = useState("");
   const [busy, setBusy]                       = useState(false);
 
   // Disable flow state
-  const [disablePw, setDisablePw]             = useState("");
   const [disableCode, setDisableCode]         = useState("");
 
   async function loadStatus() {
@@ -67,36 +62,51 @@ export default function SecuritySettingsPage() {
   async function handleEnable() {
     setBusy(true);
     try {
-      const res = await api.post<{ provisioning_uri: string }>("/api/auth/mfa/enable", {});
-      setProvisioningUri(res.provisioning_uri);
-    } catch (e) {
+      const { mfa } = createClient().auth;
+      // A setup that was started and never finished would block a new one.
+      const { data: old } = await mfa.listFactors();
+      for (const f of old?.all ?? []) if (f.status !== "verified") await mfa.unenroll({ factorId: f.id });
+      const { data, error } = await mfa.enroll({ factorType: "totp", issuer: "Varuflow", friendlyName: "Varuflow" });
+      if (error) throw error;
+      setFactorId(data.id);
+      setSecret(data.totp.secret);
+      setProvisioningUri(data.totp.uri);
+    } catch {
       toast.error(t("enable_failed"));
     } finally { setBusy(false); }
   }
 
   async function handleConfirm() {
-    if (!/^\d{6}$/.test(totpCode)) { toast.error(t("invalid_code")); return; }
     setBusy(true);
     try {
-      await api.post("/api/auth/mfa/confirm", { totp_code: totpCode });
+      const { error } = await createClient().auth.mfa.challengeAndVerify({ factorId, code: totpCode });
+      if (error) throw error;
       toast.success(t("enabled"));
       setProvisioningUri(null);
       setTotpCode("");
       await loadStatus();
-    } catch (e) {
+    } catch {
       toast.error(t("confirm_failed"));
     } finally { setBusy(false); }
   }
 
   async function handleDisable() {
-    if (!disablePw || !/^\d{6}$/.test(disableCode)) { toast.error(t("disable_need_both")); return; }
     setBusy(true);
     try {
-      await api.post("/api/auth/mfa/disable", { password: disablePw, totp_code: disableCode });
+      const { mfa } = createClient().auth;
+      const { data, error } = await mfa.listFactors();
+      if (error) throw error;
+      // The code comes first: only a session that has passed it may remove the factor.
+      for (const f of data.totp) {
+        const checked = await mfa.challengeAndVerify({ factorId: f.id, code: disableCode });
+        if (checked.error) return void toast.error(t("confirm_failed"));
+        const gone = await mfa.unenroll({ factorId: f.id });
+        if (gone.error) throw gone.error;
+      }
       toast.success(t("disabled"));
-      setDisablePw(""); setDisableCode("");
+      setDisableCode("");
       await loadStatus();
-    } catch (e) {
+    } catch {
       toast.error(t("disable_failed"));
     } finally { setBusy(false); }
   }
@@ -146,7 +156,7 @@ export default function SecuritySettingsPage() {
             <p className="text-xs vf-text-m">
               {plan === "FREE"
                 ? t("required_reason_team", { count: member_count, threshold: member_threshold })
-                : t("required_reason_plan", { plan })}
+                : t("required_reason_plan", { plan: plan === "PRO" ? "Starter / Professional" : "Enterprise" })}
             </p>
             <p className="text-xs vf-text-m">{t("required_consequence")}</p>
           </div>
@@ -192,11 +202,12 @@ export default function SecuritySettingsPage() {
               </div>
               <details className="text-xs vf-text-m">
                 <summary className="cursor-pointer">{t("cant_scan")}</summary>
-                <code className="block mt-2 p-2 bg-black/5 rounded break-all text-[11px]">{provisioningUri}</code>
+                <code className="block mt-2 p-2 bg-black/5 rounded break-all text-sm">{secret}</code>
               </details>
               <div className="space-y-2">
-                <label className="text-xs font-medium vf-text-m">{t("enter_code")}</label>
+                <label htmlFor="mfa-code" className="text-xs font-medium vf-text-m">{t("enter_code")}</label>
                 <input
+                  id="mfa-code"
                   value={totpCode}
                   onChange={e => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   inputMode="numeric" autoComplete="one-time-code"
@@ -221,18 +232,13 @@ export default function SecuritySettingsPage() {
             : <>
                 <p className="text-xs vf-text-m">{t("disable_intro")}</p>
                 <div className="space-y-2">
-                  <label className="text-xs font-medium vf-text-m">{t("password")}</label>
-                  <input type="password" value={disablePw} onChange={e => setDisablePw(e.target.value)}
-                         className="vf-input" autoComplete="current-password" />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-medium vf-text-m">{t("enter_code")}</label>
-                  <input value={disableCode}
+                  <label htmlFor="mfa-off" className="text-xs font-medium vf-text-m">{t("enter_code")}</label>
+                  <input id="mfa-off" value={disableCode}
                          onChange={e => setDisableCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                          inputMode="numeric" autoComplete="one-time-code"
                          className="vf-input w-36 font-mono tracking-widest" placeholder="123456" />
                 </div>
-                <button onClick={handleDisable} disabled={busy || !disablePw || disableCode.length !== 6}
+                <button onClick={handleDisable} disabled={busy || disableCode.length !== 6}
                         className="vf-btn-secondary text-sm">
                   {busy ? t("working") : t("disable")}
                 </button>
@@ -252,7 +258,6 @@ export default function SecuritySettingsPage() {
             <div className="text-sm font-semibold vf-text-1">{t("ip_allowlist_card_title")}</div>
             <div className="text-xs vf-text-m">{t("ip_allowlist_card_subtitle")}</div>
           </div>
-          <span className="text-xs vf-text-m">→</span>
         </button>
       )}
     </div>

@@ -40,6 +40,11 @@ class Organization(SoftDeleteMixin, Base):
     plan: Mapped[OrgPlan] = mapped_column(
         Enum(OrgPlan, name="org_plan"), default=OrgPlan.FREE, nullable=False
     )
+    # Which paid tier: "starter" or "professional". Both are PRO above. NULL = professional.
+    plan_tier: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Printed on invoices: where to pay (bankgiro, IBAN and BIC) and whom to ask.
+    payment_details: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    invoice_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stripe_customer_id: Mapped[str | None] = mapped_column(String(100))
     fortnox_access_token: Mapped[str | None] = mapped_column(String(2000))
     fortnox_refresh_token: Mapped[str | None] = mapped_column(String(2000))

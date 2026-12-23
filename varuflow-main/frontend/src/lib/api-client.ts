@@ -5,6 +5,7 @@
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { enqueueMutation, requestSync } from "@/lib/offline-db";
+import { apiMessage } from "@/lib/api-messages";
 
 /** Backend base URL — must be set via NEXT_PUBLIC_API_URL in Vercel / .env.local */
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -60,6 +61,14 @@ export function setActiveBranchOrgId(orgId: string | null): void {
  * active session.
  */
 async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers = await getTokenHeader();
+  // Files too: without it a download came from the main company, not the chosen branch.
+  const branchOrgId = getActiveBranchOrgId();
+  if (branchOrgId) headers["X-Branch-Org-Id"] = branchOrgId;
+  return headers;
+}
+
+async function getTokenHeader(): Promise<Record<string, string>> {
   const supabase = getSupabase();
   if (!supabase) return {};
 
@@ -110,8 +119,6 @@ async function request<T = any>(
 ): Promise<T> {
   const silent = options._silent ?? false;
   const authHeaders = await getAuthHeaders();
-  const branchOrgId = getActiveBranchOrgId();
-  if (branchOrgId) authHeaders["X-Branch-Org-Id"] = branchOrgId;
 
   // Offline queue for mutations (PWA background sync). If the browser is
   // offline when a non-GET request is made we persist the request to
@@ -137,11 +144,11 @@ async function request<T = any>(
         },
       });
       await requestSync();
-      toast.success("Saved offline — will sync when you reconnect.");
+      toast.success(apiMessage("savedOffline"));
       return { queued: true } as T;
     } catch {
-      toast.error("Could not save offline — please try again when online.");
-      throw new Error("offline queue failed");
+      toast.error(apiMessage("notSavedOffline"));
+      throw new Error(apiMessage("notSavedOffline"));
     }
   }
 
@@ -163,8 +170,8 @@ async function request<T = any>(
     clearTimeout(timer);
     const message =
       err instanceof Error && err.name === "AbortError"
-        ? "The request took too long — please try again."
-        : "Could not reach the server — check your connection.";
+        ? apiMessage("timeout")
+        : apiMessage("offline");
     if (!silent && isMutation) toast.error(message);
     throw new Error(message);
   } finally {
@@ -185,26 +192,26 @@ async function request<T = any>(
       await supabase.auth.signOut();
     }
     // Fall through: throw the 401 without a toast (layout handles redirect)
-    throw new Error("Your session has expired — please sign in again.");
+    throw sessionError();
   }
 
   if (!res.ok) {
-    // 503 with Retry-After signals backend maintenance (READONLY_MODE).
+    const body = await res.json().catch(() => ({}));
+    // READONLY_MODE is backend maintenance. Any other 503 is one service that is not set up.
     // Broadcast an event so a global banner can pick it up, and surface
     // a friendly toast instead of the generic 5xx message.
-    if (res.status === 503) {
+    if (res.status === 503 && body.code === "READONLY_MODE") {
       const retryAfter = res.headers.get("Retry-After");
       if (typeof window !== "undefined") {
         window.dispatchEvent(
           new CustomEvent("varuflow:readonly", { detail: { retryAfter } })
         );
       }
-      const msg = "Varuflow is temporarily in maintenance mode. Writes are paused — please try again shortly.";
+      const msg = apiMessage("maintenance");
       if (!silent && isMutation) toast.error(msg);
       throw new Error(msg);
     }
 
-    const body = await res.json().catch(() => ({}));
     const message = humanizeError(body.detail, res.status);
     if (res.status >= 500 && !silent && isMutation) toast.error(message);
     const err = new Error(message) as Error & { status?: number; code?: string; module?: string; currentPlan?: string; methods?: string[] };
@@ -226,36 +233,45 @@ async function request<T = any>(
 // Error message humanizer
 // ---------------------------------------------------------------------------
 
+/** Backend codes whose sentence must be in the language of the page. */
+const CODES: Record<string, Parameters<typeof apiMessage>[0]> = {
+  SELLER_VAT_MISSING: "sellerVat",
+  PRICE_NOT_CONFIGURED: "notForSale",
+  MFA_CHECK_UNAVAILABLE: "server",
+  MFA_LOCKED: "tooFast",
+  NOT_AVAILABLE: "notYet",
+};
+
+/** Signed out. `status` lets a page send the person to the login page. */
+function sessionError() {
+  return Object.assign(new Error(apiMessage("session")), { status: 401 });
+}
+
 /**
  * Converts a raw API error detail/status into a sentence a human can act on.
- * Technical strings never escape to the user.
+ * The backend writes `detail` for people when it is a sentence or `{code, message}`;
+ * a list is FastAPI's field check and is never shown.
  */
 function humanizeError(detail: unknown, status: number): string {
   if (typeof detail === "object" && detail !== null && "code" in detail) {
     const d = detail as { code: string; message?: string };
-    if (d.code.startsWith("MFA_") && d.message) return d.message;
+    if (d.code === "MODULE_NOT_IN_PLAN" || d.code === "FEATURE_NOT_AVAILABLE") return apiMessage("planModule");
+    if (d.code === "PLAN_LIMIT_EXCEEDED") return apiMessage("planLimit");
+    if (d.code in CODES) return apiMessage(CODES[d.code]);
+    if (d.message) return d.message;
   }
-  if (status === 401) return "Your session has expired — please sign in again.";
-  if (status === 403) {
-    if (typeof detail === "object" && detail !== null && "code" in detail) {
-      const d = detail as { code: string; module?: string; current_plan?: string };
-      if (d.code === "MODULE_NOT_IN_PLAN") {
-        return `This feature requires a plan upgrade. Your current plan: ${d.current_plan ?? "FREE"}.`;
-      }
-      if (d.code === "FEATURE_NOT_AVAILABLE") {
-        return `This feature is not available on your current plan.`;
-      }
-      if (d.code === "PLAN_LIMIT_EXCEEDED") {
-        return `You've reached your plan limit. Upgrade to continue.`;
-      }
-    }
-    return "You do not have permission to perform this action.";
-  }
-  if (status === 404) return "The requested resource could not be found.";
-  if (status === 422) return "The form data is invalid — check your inputs and try again.";
-  if (status >= 500) return "Something went wrong on our end. We have been notified.";
-  if (typeof detail === "string" && detail.length > 0 && detail.length < 200) return detail;
-  return `Unexpected error (${status}) — please try again.`;
+  if (status === 401) return apiMessage("session");
+  if (status === 404) return apiMessage("notFound");
+  if (status >= 500) return apiMessage("server");
+  // The backend writes English. On other pages a plain sentence in the right language is better.
+  const english = typeof document === "undefined" || document.documentElement.lang.startsWith("en");
+  if (english && typeof detail === "string" && detail.includes(" ") && detail.length < 200) return detail;
+  if (status === 403) return apiMessage("notAllowed");
+  if (status === 409) return apiMessage("conflict");
+  if (status === 423) return apiMessage("paused");
+  if (status === 429) return apiMessage("tooFast");
+  if (status === 422 || status === 400) return apiMessage("invalid");
+  return apiMessage("unknown");
 }
 
 // ---------------------------------------------------------------------------
@@ -304,8 +320,8 @@ export const api = {
     } catch (err) {
       const message =
         err instanceof Error && err.name === "AbortError"
-          ? "The upload took too long — please try again."
-          : "Upload failed — check your connection and try again.";
+          ? apiMessage("uploadTimeout")
+          : apiMessage("uploadFailed");
       toast.error(message);
       throw new Error(message);
     } finally {
@@ -322,7 +338,7 @@ export const api = {
         }
         await supabase.auth.signOut();
       }
-      throw new Error("Your session has expired — please sign in again.");
+      throw sessionError();
     }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -333,12 +349,6 @@ export const api = {
     if (res.status === 204) return undefined as T;
     return res.json() as Promise<T>;
   },
-
-  /**
-   * Returns a raw URL string for direct-download links (PDFs, exports).
-   * Open this in a new tab or anchor element rather than fetching it.
-   */
-  downloadUrl: (path: string) => `${BASE}${path}`,
 
   /**
    * Authenticated blob download — triggers a browser save dialog.
@@ -378,8 +388,8 @@ export const api = {
       // letting `res.ok` throw "Cannot read properties of undefined" below.
       const message =
         err instanceof Error && err.name === "AbortError"
-          ? "The download took too long — please try again."
-          : "Could not reach the server — check your connection.";
+          ? apiMessage("downloadFailed")
+          : apiMessage("offline");
       toast.error(message);
       throw new Error(message);
     } finally {
@@ -396,7 +406,7 @@ export const api = {
         }
         await supabase.auth.signOut();
       }
-      throw new Error("Your session has expired — please sign in again.");
+      throw sessionError();
     }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));

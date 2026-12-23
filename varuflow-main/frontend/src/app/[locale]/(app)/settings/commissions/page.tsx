@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Percent, Loader2, Trash2, Plus } from "lucide-react";
 
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 
 interface CommissionRule {
   id: string;
@@ -37,13 +38,13 @@ export default function CommissionsSettingsPage() {
   const [rules, setRules] = useState<CommissionRule[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Create-form state
   const [staffId, setStaffId] = useState("");
   const [ruleType, setRuleType] = useState<"flat" | "pct" | "tiered">("pct");
   const [value, setValue] = useState("");
-  const [appliesTo, setAppliesTo] = useState("all");
   const [minThreshold, setMinThreshold] = useState("");
 
   const load = useCallback(async () => {
@@ -51,12 +52,13 @@ export default function CommissionsSettingsPage() {
     try {
       const [rulesRes, staffRes] = await Promise.all([
         api.get<CommissionRule[]>("/api/commissions/rules"),
-        api.get<Staff[]>("/api/staff").catch(() => [] as Staff[]),
+        api.get<Staff[]>("/api/bookings/staff"),
       ]);
       setRules(rulesRes);
       setStaff(staffRes);
+      setFailed(false);
     } catch (err) {
-      toast.error(t("load_failed"));
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -77,7 +79,8 @@ export default function CommissionsSettingsPage() {
         staff_id: staffId,
         rule_type: ruleType,
         value,
-        applies_to: appliesTo,
+        // The only value that matches a real sale or booking in the API today.
+        applies_to: "all",
         min_threshold: minThreshold || null,
       });
       toast.success(t("rule_created"));
@@ -110,6 +113,8 @@ export default function CommissionsSettingsPage() {
     );
   }
 
+  if (failed) return <LoadError onRetry={load} />;
+
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center gap-2">
@@ -121,7 +126,7 @@ export default function CommissionsSettingsPage() {
       {/* Create rule */}
       <div className="rounded-lg border p-4 space-y-3">
         <h2 className="font-medium">{t("create_rule")}</h2>
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <select
             value={staffId}
             onChange={(e) => setStaffId(e.target.value)}
@@ -151,16 +156,6 @@ export default function CommissionsSettingsPage() {
             onChange={(e) => setValue(e.target.value)}
             className="rounded border px-2 py-1 text-sm"
           />
-          <select
-            value={appliesTo}
-            onChange={(e) => setAppliesTo(e.target.value)}
-            className="rounded border px-2 py-1 text-sm"
-          >
-            <option value="all">{t("applies_all")}</option>
-            <option value="service">{t("applies_service")}</option>
-            <option value="sale">{t("applies_sale")}</option>
-            <option value="invoice">{t("applies_invoice")}</option>
-          </select>
           {ruleType === "tiered" ? (
             <input
               type="number"

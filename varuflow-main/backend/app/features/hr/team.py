@@ -8,32 +8,25 @@ PRO   → 20 members
 The limit is enforced with a SELECT … FOR UPDATE on the org row so two
 simultaneous invites cannot both pass the count check and both insert.
 """
+import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_member, require_mfa_if_enforced
-from app.middleware.plan_check import require_module
+from app.middleware.plan_check import enforce_limit, require_module
 from app.features.auth.modules import MemberModule
-from app.features.auth.organization import OrgPlan, OrgRole, Organization, OrganizationMember
+from app.features.auth.organization import OrgRole, Organization, OrganizationMember
 from app.services.audit import log_action
-from app.services.plan_limits import PLAN_MODULES, RESOURCE_USERS, LimitExceededError, check_limit
+from app.services.plan_access import effective_plan, limit_key
+from app.services.plan_limits import PLAN_MODULES, RESOURCE_USERS
 
 router = APIRouter(prefix="/api/team", tags=["team"], dependencies=[Depends(require_module("settings"))])
-
-# ── Plan limits ────────────────────────────────────────────────────────────────
-# Kept for backwards-compat reference; actual enforcement via plan_limits service.
-
-PLAN_MEMBER_LIMITS: dict[OrgPlan, int] = {
-    OrgPlan.FREE: 3,
-    OrgPlan.PRO:  20,
-}
-
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -70,6 +63,13 @@ class MemberOut(BaseModel):
 class InviteRequest(BaseModel):
     email: str
     role:  OrgRole = OrgRole.MEMBER
+    # The language of the page that the invitation opens.
+    locale: str = Field("en", pattern=r"^(sv|en|no|da|ar)$")
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def upper_role(cls, v):
+        return v.upper() if isinstance(v, str) else v
 
     @field_validator("email")
     @classmethod
@@ -81,6 +81,23 @@ class InviteRequest(BaseModel):
 
 class RoleUpdate(BaseModel):
     role: OrgRole
+
+
+async def _email_of(user_id: uuid.UUID) -> str | None:
+    """Supabase keeps the address. Without an answer the list still shows, only without it."""
+    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_KEY:
+        return None
+    import httpx
+    key = settings.SUPABASE_SERVICE_KEY
+    try:
+        async with httpx.AsyncClient(timeout=4) as client:
+            res = await client.get(
+                f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/admin/users/{user_id}",
+                headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            )
+        return res.json().get("email") if res.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -97,10 +114,13 @@ async def list_members(
         .order_by(OrganizationMember.created_at)
     )
     members = result.scalars().all()
+    emails = await asyncio.gather(*(_email_of(m.user_id) for m in members[:50]))
+    emails = dict(zip((m.user_id for m in members), emails))
     return [
         MemberOut(
             id=m.id,
             user_id=m.user_id,
+            email=emails.get(m.user_id),
             role=m.role,
             created_at=m.created_at.isoformat() if m.created_at else "",
         )
@@ -148,27 +168,16 @@ async def invite_member(
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
 
-    limit = PLAN_MEMBER_LIMITS.get(org.plan, 1)
     current_count = await db.scalar(
         select(func.count())
         .select_from(OrganizationMember)
         .where(OrganizationMember.org_id == member.org_id)
     )
-    try:
-        check_limit(org.plan, RESOURCE_USERS, current_count or 0)
-    except LimitExceededError as _exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "PLAN_LIMIT_EXCEEDED",
-                "resource": RESOURCE_USERS,
-                "current_plan": org.plan.value,
-                "limit": _exc.limit,
-                "current": _exc.current,
-            },
-        )
+    enforce_limit(limit_key(org), RESOURCE_USERS, current_count or 0)
 
-    # ── Create / look up user in Supabase ─────────────────────────────────────
+    # ── Invite through Supabase: it creates the account and mails the link ────
+    # The link opens the page where the person chooses a password. Creating the
+    # account directly gave it a random password that nobody ever received.
     supabase_url = settings.SUPABASE_URL.rstrip("/")
     headers = {
         "apikey":        settings.SUPABASE_SERVICE_KEY,
@@ -176,25 +185,28 @@ async def invite_member(
         "Content-Type":  "application/json",
     }
 
-    async with httpx.AsyncClient(timeout=10) as client:
-        invite_res = await client.post(
-            f"{supabase_url}/auth/v1/admin/users",
-            headers=headers,
-            json={
-                "email":         body.email,
-                "email_confirm": True,
-                "password":      _temp_password(),
-            },
-        )
-
-    if invite_res.status_code not in (200, 201, 422):
-        raise HTTPException(status_code=502, detail="Failed to create user in auth provider")
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            invite_res = await client.post(
+                f"{supabase_url}/auth/v1/invite",
+                headers=headers,
+                params={"redirect_to": f"{settings.FRONTEND_URL}/{body.locale}/auth/accept-invite"},
+                json={"email": body.email, "data": {"company_name": org.name}},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="The sign-in service did not answer. Nobody was invited.")
 
     if invite_res.status_code == 422:
         raise HTTPException(
             status_code=409,
-            detail="A user with this email already exists. Ask them to log in and you can add them.",
+            detail="This email address already has a Varuflow account. Use another address for this person.",
         )
+
+    if invite_res.status_code == 429:
+        raise HTTPException(status_code=429, detail="Too many invitations just now. Please try again in an hour.")
+
+    if invite_res.status_code not in (200, 201):
+        raise HTTPException(status_code=502, detail="The invitation could not be sent. Please try again later.")
 
     # Supabase returns the user object as JSON. Guard against malformed
     # responses (empty body / auth-service outage / HTML error page) so we
@@ -218,7 +230,8 @@ async def invite_member(
         )
     )
     if existing:
-        raise HTTPException(status_code=409, detail="User is already a member of this organization")
+        # They never opened the first link. Supabase has just mailed a new one.
+        return {"status": "invited", "email": body.email}
 
     # ── Insert (still inside the FOR UPDATE transaction) ─────────────────────
     new_member = OrganizationMember(
@@ -394,18 +407,6 @@ async def remove_member(
 
 # ── Internal helper ────────────────────────────────────────────────────────────
 
-def _temp_password() -> str:
-    """Generate a random temporary password for invited users.
-
-    The user is expected to use 'Forgot password' — this value is never shown
-    to anyone, it just satisfies Supabase's password complexity requirement.
-    """
-    import secrets
-    import string
-    chars = string.ascii_letters + string.digits + "!@#$"
-    return "".join(secrets.choice(chars) for _ in range(20))
-
-
 # ── Module assignment ─────────────────────────────────────────────────────────
 
 class ModuleAssignmentRequest(BaseModel):
@@ -437,7 +438,7 @@ async def get_member_modules(
     assigned = [r[0] for r in rows.all()]
 
     org = await db.get(Organization, caller.org_id)
-    plan_key = org.plan.value if hasattr(org.plan, "value") else str(org.plan)
+    plan_key = effective_plan(org).value
     plan_modules = PLAN_MODULES.get(plan_key, frozenset())
 
     return {
@@ -475,7 +476,7 @@ async def set_member_modules(
         )
 
     org = await db.get(Organization, caller.org_id)
-    plan_key = org.plan.value if hasattr(org.plan, "value") else str(org.plan)
+    plan_key = effective_plan(org).value
     plan_modules = PLAN_MODULES.get(plan_key, frozenset())
 
     if "*" not in plan_modules:

@@ -15,6 +15,16 @@ from app.database import Base, get_db
 from app.middleware.auth import get_current_member
 from app.features.auth.organization import OrgPlan, OrgRole, Organization, SubscriptionPause
 from app.services.audit import log_action
+from app.services.plan_access import TIER_PROFESSIONAL, TIER_STARTER
+from app.services.stripe_events import book_invoice_payment, is_invoice_payment, verified_event
+from app.services.subscription_billing import (
+    BillingUnavailable,
+    find_subscription_id,
+    live_status,
+    pause_charging,
+    resume_charging,
+)
+from app.services.subscription_pause import can_pause_plan
 from app.services.second_factor import TOTP_HEADER, require_enrolled_second_factor
 
 log = logging.getLogger(__name__)
@@ -61,6 +71,7 @@ def _stripe():
 
 class CheckoutRequest(BaseModel):
     plan: str = Field(default="professional", pattern=r"^(starter|professional)$")
+    interval: str = Field(default="month", pattern=r"^(month|year)$")
 
 
 class CheckoutResponse(BaseModel):
@@ -73,20 +84,78 @@ class PortalResponse(BaseModel):
 
 # ── Price ID resolver ─────────────────────────────────────────────────────────
 
-def _price_id_for_plan(plan: str) -> str:
-    """Return the Stripe price ID for the requested plan tier.
+def _price_id_for_plan(plan: str, interval: str = "month") -> str:
+    """Return the Stripe price ID for the requested tier and interval.
 
-    Both 'starter' and 'professional' map to OrgPlan.PRO in the database —
-    the distinction is purely in the Stripe subscription amount. Enterprise
-    is handled via contact-sales and never reaches checkout.
+    A price that is not set up is refused. It never falls back to another price:
+    choosing Starter once charged the Professional price that way.
+    Enterprise is handled via contact-sales and never reaches checkout.
     """
-    if plan == "starter":
-        price_id = settings.STRIPE_STARTER_PRICE_ID or settings.STRIPE_PRO_PRICE_ID
-    else:
-        price_id = settings.STRIPE_PRO_PRICE_ID
+    price_id = {
+        ("starter", "month"): settings.STRIPE_STARTER_PRICE_ID,
+        ("professional", "month"): settings.STRIPE_PRO_PRICE_ID,
+        ("starter", "year"): settings.STRIPE_STARTER_YEARLY_PRICE_ID,
+        ("professional", "year"): settings.STRIPE_PRO_YEARLY_PRICE_ID,
+    }.get((plan, interval), "")
     if not price_id:
-        raise HTTPException(status_code=503, detail="Stripe price not configured for this plan")
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PRICE_NOT_CONFIGURED",
+                "message": f"{plan.capitalize()} cannot be bought per {interval} yet.",
+            },
+        )
     return price_id
+
+
+def _tier_of_subscription(sub: dict) -> str | None:
+    """Which tier a Stripe subscription is, by its price. ``None`` when the price is not ours."""
+    starter = {settings.STRIPE_STARTER_PRICE_ID, settings.STRIPE_STARTER_YEARLY_PRICE_ID} - {""}
+    professional = {settings.STRIPE_PRO_PRICE_ID, settings.STRIPE_PRO_YEARLY_PRICE_ID} - {""}
+    for item in (sub.get("items") or {}).get("data") or []:
+        price = (item.get("price") or {}).get("id")
+        if price in professional:
+            return TIER_PROFESSIONAL
+        if price in starter:
+            return TIER_STARTER
+    return None
+
+
+def _give_paid_plan(org: Organization, *, subscription_id: str | None = None, tier: str | None = None) -> bool:
+    """Mark *org* as paying. True when this lifted it from FREE. ENTERPRISE is never lowered to PRO."""
+    lifted = org.plan == OrgPlan.FREE
+    if lifted:
+        org.plan = OrgPlan.PRO
+    if subscription_id:
+        org.stripe_subscription_id = subscription_id
+    if tier and org.plan == OrgPlan.PRO:
+        org.plan_tier = tier
+    if org.trial_started_at is not None and org.trial_converted_at is None:
+        org.trial_converted_at = datetime.now(timezone.utc)
+    return lifted
+
+
+@router.get("/options")
+async def billing_options(_: tuple = Depends(get_current_member)):
+    """Which plans can be bought now, so the web app shows no button that leads to an error."""
+    ready = bool(settings.STRIPE_SECRET_KEY)
+    return {
+        "starter": {
+            "month": ready and bool(settings.STRIPE_STARTER_PRICE_ID),
+            "year": ready and bool(settings.STRIPE_STARTER_YEARLY_PRICE_ID),
+        },
+        "professional": {
+            "month": ready and bool(settings.STRIPE_PRO_PRICE_ID),
+            "year": ready and bool(settings.STRIPE_PRO_YEARLY_PRICE_ID),
+        },
+    }
+
+
+async def _still_live(subscription_id: str | None) -> bool:
+    """Events can arrive late. An old "active" must not give the plan back after the subscription ended."""
+    if not subscription_id:
+        return False
+    return await live_status(subscription_id) in ("active", "trialing")
 
 
 # ── Checkout ──────────────────────────────────────────────────────────────────
@@ -122,13 +191,24 @@ async def create_checkout_session(
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
     # Block a second checkout while a subscription is already live.
-    if org.plan == OrgPlan.PRO and org.stripe_customer_id:
+    if org.plan == OrgPlan.ENTERPRISE or (org.plan == OrgPlan.PRO and org.stripe_customer_id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Organization is already on a paid plan. Use the customer portal to manage the subscription.",
         )
 
-    price_id = _price_id_for_plan(body.plan)
+    price_id = _price_id_for_plan(body.plan, body.interval)
+    # Also when our plan says FREE: after a failed payment the old subscription can still be alive,
+    # and a second one would charge twice.
+    try:
+        running = await find_subscription_id(org)
+    except BillingUnavailable:
+        raise HTTPException(status_code=502, detail="The payment provider did not answer. Please try again.")
+    if running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "SUBSCRIPTION_EXISTS", "message": "There is a subscription already. Update the card there instead."},
+        )
 
     try:
         # Re-use the existing Stripe customer when the org has one (e.g. a
@@ -217,30 +297,10 @@ async def stripe_webhook(
     if not settings.STRIPE_SECRET_KEY or not settings.STRIPE_WEBHOOK_SECRET:
         raise HTTPException(status_code=503, detail="Stripe not configured")
 
-    stripe = _stripe()
-    payload    = await request.body()
-    sig_header = request.headers.get("stripe-signature", "")
-
-    # Payload size cap — Stripe events are well under 100 KB in practice.
-    # Anything larger is either malicious or a platform bug; reject fast
-    # before spending CPU on HMAC verification.
-    if len(payload) > 256 * 1024:
-        log.warning("stripe webhook: payload too large (%d bytes)", len(payload))
-        raise HTTPException(status_code=413, detail="Payload too large")
-
-    # ── 1. Verify signature (RULE 9 — NEVER skip) ────────────────────────────
-    # construct_event enforces a 5-minute timestamp tolerance by default,
-    # which gives us replay protection in addition to the idempotency
-    # check below.
-    try:
-        event = stripe.Webhook.construct_event(payload, sig_header, settings.STRIPE_WEBHOOK_SECRET)
-    except stripe.error.SignatureVerificationError:
-        log.warning("stripe webhook: invalid signature")
-        raise HTTPException(status_code=400, detail="Invalid signature")
-    except Exception as e:
-        log.error("stripe webhook: payload parse error", extra={"error": str(e)})
-        raise HTTPException(status_code=400, detail="Bad payload")
-
+    # Signature and time are checked here (RULE 9 — NEVER skip).
+    event = verified_event(
+        await request.body(), request.headers.get("stripe-signature", ""), [settings.STRIPE_WEBHOOK_SECRET]
+    )
     event_id   = event["id"]
     event_type = event["type"]
 
@@ -262,15 +322,22 @@ async def stripe_webhook(
 
     # ── 3. Process event ─────────────────────────────────────────────────────
     try:
-        if event_type == "checkout.session.completed":
+        if is_invoice_payment(event):
+            await book_invoice_payment(db, event["data"]["object"])
+
+        elif event_type == "checkout.session.completed" and event["data"]["object"].get("mode") == "subscription":
             session_obj = event["data"]["object"]
             org_id      = session_obj.get("metadata", {}).get("org_id")
             customer_id = session_obj.get("customer")
             if org_id:
                 org = await db.get(Organization, uuid.UUID(org_id))
                 if org:
-                    org.plan               = OrgPlan.PRO   # ← enum, not raw string
-                    org.stripe_customer_id = customer_id
+                    _give_paid_plan(
+                        org,
+                        subscription_id=session_obj.get("subscription"),
+                        tier=(session_obj.get("metadata") or {}).get("plan"),
+                    )
+                    org.stripe_customer_id = customer_id or org.stripe_customer_id
                     log.info("org upgraded to PRO", extra={"org_id": org_id, "event_id": event_id})
                     await log_action(
                         db,
@@ -282,13 +349,19 @@ async def stripe_webhook(
                     )
 
         elif event_type in ("customer.subscription.deleted", "customer.subscription.paused"):
-            customer_id = event["data"]["object"].get("customer")
+            sub_obj = event["data"]["object"]
+            customer_id = sub_obj.get("customer")
             if customer_id:
                 org = await db.scalar(
                     select(Organization).where(Organization.stripe_customer_id == customer_id)
                 )
-                if org:
-                    org.plan = OrgPlan.FREE  # ← enum, not raw string
+                # An older subscription that ends must not close the one that is being paid.
+                if org and org.stripe_subscription_id in (None, sub_obj.get("id")):
+                    if org.plan != OrgPlan.ENTERPRISE:  # agreed by contract, not by this subscription
+                        org.plan = OrgPlan.FREE
+                    org.plan_tier = None
+                    if event_type == "customer.subscription.deleted":
+                        org.stripe_subscription_id = None
                     log.info("org downgraded to FREE", extra={"stripe_customer": customer_id, "event_id": event_id})
                     await log_action(
                         db,
@@ -314,8 +387,9 @@ async def stripe_webhook(
                 org = await db.scalar(
                     select(Organization).where(Organization.stripe_customer_id == customer_id)
                 )
-                if org and org.plan != OrgPlan.PRO:
-                    org.plan = OrgPlan.PRO
+                if org and await _still_live(sub_obj.get("id")) and _give_paid_plan(
+                    org, subscription_id=sub_obj.get("id"), tier=_tier_of_subscription(sub_obj)
+                ):
                     log.info(
                         "org restored to PRO after subscription resume",
                         extra={"stripe_customer": customer_id, "event_id": event_id},
@@ -364,8 +438,10 @@ async def stripe_webhook(
                 )
                 if org:
                     # Restore to PRO if subscription is active/trialing but org fell to FREE
-                    if new_status in ("active", "trialing") and org.plan != OrgPlan.PRO:
-                        org.plan = OrgPlan.PRO
+                    # and follow a change between Starter and Professional.
+                    if new_status in ("active", "trialing") and await _still_live(sub_obj.get("id")) and _give_paid_plan(
+                        org, subscription_id=sub_obj.get("id"), tier=_tier_of_subscription(sub_obj)
+                    ):
                         log.info("org restored to PRO via subscription.updated", extra={"org_id": str(org.id), "event_id": event_id})
                     await log_action(
                         db,
@@ -390,8 +466,7 @@ async def stripe_webhook(
                     from app.services.grace_period import recover_grace_period
                     await recover_grace_period(db, org.id)
                     # Ensure org is on PRO if somehow missed
-                    if org.plan != OrgPlan.PRO:
-                        org.plan = OrgPlan.PRO
+                    _give_paid_plan(org)
                     log.info("invoice payment succeeded — grace period cleared", extra={"org_id": str(org.id), "event_id": event_id})
 
         elif event_type == "invoice.payment_failed":
@@ -528,13 +603,21 @@ async def pause_subscription(
         raise HTTPException(status_code=403, detail="Owner or Admin required")
     org_id = _org(ctx)
     try:
-        org = await db.get(Organization, org_id)
+        org = await db.get(Organization, org_id, with_for_update=True)
         if not org:
             raise HTTPException(status_code=404, detail="Organization not found")
         if org.is_paused:
             raise HTTPException(status_code=409, detail="Subscription is already paused")
+        if not can_pause_plan(org.plan.value):
+            raise HTTPException(status_code=409, detail="There is no paid plan to pause")
         now = datetime.now(timezone.utc)
         scheduled_resume = now + timedelta(days=body.days)
+        # Stripe first: if it cannot stop charging, nothing is paused here either.
+        try:
+            await pause_charging(org, scheduled_resume)
+        except BillingUnavailable as e:
+            log.error("pause at Stripe failed: %s", e, extra={"org_id": str(org_id)})
+            raise HTTPException(status_code=502, detail="The payment provider did not answer. Nothing was paused.")
         org.is_paused = True
         org.paused_at = now
         org.pause_ends_at = scheduled_resume
@@ -573,15 +656,21 @@ async def resume_subscription(
         raise HTTPException(status_code=403, detail="Owner or Admin required")
     org_id = _org(ctx)
     try:
-        org = await db.get(Organization, org_id)
+        org = await db.get(Organization, org_id, with_for_update=True)
         if not org:
             raise HTTPException(status_code=404, detail="Organization not found")
         if not org.is_paused:
             raise HTTPException(status_code=409, detail="Subscription is not paused")
+        try:
+            await resume_charging(org)
+        except BillingUnavailable as e:
+            log.error("resume at Stripe failed: %s", e, extra={"org_id": str(org_id)})
+            raise HTTPException(status_code=502, detail="The payment provider did not answer. Please try again.")
         now = datetime.now(timezone.utc)
         org.is_paused = False
         org.paused_at = None
         org.pause_ends_at = None
+        org.pause_reminder_sent_at = None
         active_row = await db.scalar(
             select(SubscriptionPause)
             .where(

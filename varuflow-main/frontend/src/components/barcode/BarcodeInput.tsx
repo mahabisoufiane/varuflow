@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslations } from "next-intl";
 import { useZxing } from "react-zxing";
 import { useBarcodeListener } from "./useBarcodeListener";
 import { ScannerViewfinder } from "./ScannerViewfinder";
@@ -142,6 +143,7 @@ function CameraScanner({
   onResult: (code: string) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations("app");
   const [paused, setPaused] = useState(false);
   const [flashGreen, setFlashGreen] = useState(false);
   const [lastCode, setLastCode] = useState<string | null>(null);
@@ -183,7 +185,7 @@ function CameraScanner({
       if (err instanceof Error) {
         setError(
           err.name === "NotAllowedError"
-            ? "Camera permission denied. Allow camera access in your browser settings."
+            ? t("barcode.cameraDenied")
             : err.message,
         );
       }
@@ -194,14 +196,14 @@ function CameraScanner({
     <div className="fixed inset-0 z-[60] flex flex-col bg-black">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3">
-        <h2 className="text-sm font-semibold text-white">Scan barcode</h2>
+        <h2 className="text-sm font-semibold text-white">{t("barcode.scan")}</h2>
         <div className="flex gap-2">
           {/* Flip camera */}
           <button
             type="button"
             onClick={() => setFacingBack((v) => !v)}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30"
-            aria-label="Flip camera"
+            aria-label={t("barcode.flip")}
           >
             🔄
           </button>
@@ -209,7 +211,7 @@ function CameraScanner({
             type="button"
             onClick={onClose}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30"
-            aria-label="Close"
+            aria-label={t("common.close")}
           >
             ✕
           </button>
@@ -250,7 +252,7 @@ function CameraScanner({
             {/* Result badge */}
             {lastCode && (
               <div className="absolute bottom-24 left-4 right-4 rounded-xl bg-emerald-600 px-4 py-3 text-center shadow-lg">
-                <p className="text-xs font-medium text-emerald-100">Captured</p>
+                <p className="text-xs font-medium text-emerald-100">{t("barcode.captured")}</p>
                 <p className="mt-0.5 font-mono text-lg font-bold text-white">{lastCode}</p>
               </div>
             )}
@@ -261,7 +263,7 @@ function CameraScanner({
       {/* Footer hint */}
       {!error && !lastCode && (
         <p className="px-4 py-4 text-center text-xs text-gray-400">
-          Hold the barcode inside the frame — EAN-8, EAN-13, Code128, QR
+          {t("barcode.hint")}
         </p>
       )}
 
@@ -287,6 +289,7 @@ function OFFPanel({
   onApply: (data: OFFResult) => void;
   onDismiss: () => void;
 }) {
+  const t = useTranslations("app");
   const [data, setData] = useState<OFFResult | null | "loading" | "not_found">("loading");
 
   useEffect(() => {
@@ -296,7 +299,7 @@ function OFFPanel({
   if (data === "loading") {
     return (
       <div className="mt-2 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-300">
-        <span className="animate-spin">⏳</span> Looking up product on OpenFoodFacts…
+        <span className="animate-spin">⏳</span> {t("barcode.lookingUp")}
       </div>
     );
   }
@@ -304,7 +307,7 @@ function OFFPanel({
   if (data === "not_found") {
     return (
       <div className="mt-2 flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800">
-        <span>No product found in OpenFoodFacts database</span>
+        <span>{t("barcode.notFound")}</span>
         <button type="button" onClick={onDismiss} className="ml-2 hover:text-gray-700">✕</button>
       </div>
     );
@@ -317,17 +320,17 @@ function OFFPanel({
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 space-y-0.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-            OpenFoodFacts match
+            {t("barcode.match")}
           </p>
           {d.name && <p className="text-sm font-medium dark:text-gray-200">{d.name}</p>}
           {d.brand && <p className="text-xs text-gray-500 dark:text-gray-400">{d.brand}</p>}
           {d.category && (
             <p className="text-xs text-emerald-700 dark:text-emerald-400">
-              Category: {d.category}
+              {t("barcode.category", { value: d.category })}
             </p>
           )}
           {d.quantity && (
-            <p className="text-xs text-gray-500 dark:text-gray-400">Qty: {d.quantity}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t("barcode.qty", { value: d.quantity })}</p>
           )}
         </div>
         <button type="button" onClick={onDismiss} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">✕</button>
@@ -337,7 +340,7 @@ function OFFPanel({
         onClick={() => { onApply(d); onDismiss(); }}
         className="mt-2 w-full rounded-md bg-emerald-600 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
       >
-        Apply to form →
+        {t("barcode.apply")}
       </button>
     </div>
   );
@@ -353,6 +356,7 @@ export default function BarcodeInput({
   disabled = false,
   id = "barcode",
 }: BarcodeInputProps) {
+  const t = useTranslations("app");
   const inputRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [flash, setFlash] = useState(false);
@@ -441,11 +445,11 @@ export default function BarcodeInput({
         {/* Camera scan button */}
         <button
           type="button"
-          title="Scan with camera"
+          title={t("barcode.scanTitle")}
           onClick={() => setCameraOpen(true)}
           disabled={disabled}
           className="flex h-10 w-10 items-center justify-center rounded-none border-y border-r border-gray-300 bg-white text-lg transition hover:bg-gray-50 disabled:opacity-40 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
-          aria-label="Open camera scanner"
+          aria-label={t("barcode.openScanner")}
         >
           📷
         </button>
@@ -454,22 +458,22 @@ export default function BarcodeInput({
         {!value && !disabled && (
           <button
             type="button"
-            title="Generate internal EAN-13"
+            title={t("barcode.generateTitle")}
             onClick={handleGenerate}
             className="flex h-10 items-center justify-center rounded-r-md border-y border-r border-dashed border-gray-300 bg-white px-2 text-xs font-medium text-gray-500 transition hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-400"
-            aria-label="Generate EAN-13"
+            aria-label={t("barcode.generateAria")}
           >
-            Generate
+            {t("barcode.generate")}
           </button>
         )}
         {value && (
           <button
             type="button"
-            title="Clear barcode"
+            title={t("barcode.clearTitle")}
             onClick={() => { onChange(""); setShowOFF(false); }}
             disabled={disabled}
             className="flex h-10 w-10 items-center justify-center rounded-r-md border-y border-r border-gray-300 bg-white text-gray-400 transition hover:bg-gray-50 hover:text-gray-600 disabled:opacity-40 dark:border-gray-600 dark:bg-gray-700 dark:hover:text-gray-300"
-            aria-label="Clear"
+            aria-label={t("common.clear")}
           >
             ✕
           </button>
@@ -479,7 +483,7 @@ export default function BarcodeInput({
       {/* ── Hardware scanner hint ── */}
       <p className="flex items-center gap-1 text-[11px] text-gray-400 dark:text-gray-500">
         <span>🔫</span>
-        USB / Bluetooth scanner detected automatically when this field is focused
+        {t("barcode.scannerHint")}
       </p>
 
       {/* ── OpenFoodFacts auto-fill prompt ── */}

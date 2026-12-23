@@ -39,10 +39,11 @@ export default function ContractsPage() {
 
   useEffect(() => {
     api.get("/api/invoicing/customers?limit=500&offset=0")
-      .then((d: unknown) => setCustomers((d as { customers: Customer[] }).customers ?? []))
+      .then((d: unknown) => setCustomers(d as Customer[]))
       .catch((e: unknown) => {
         const err = e as { status?: number };
         if (err.status === 401) router.push("/auth/login");
+        else toast.error("Could not load customers.");
       });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -51,7 +52,7 @@ export default function ContractsPage() {
     setGenerating(true);
     setDraft(null);
     try {
-      const d = await api.post("/api/ai/contracts/draft", {
+      const d = await api.post("/api/integrations/api/ai/contracts/draft", {
         customer_id: customerId,
         contract_type: contractType,
         key_terms: keyTerms,

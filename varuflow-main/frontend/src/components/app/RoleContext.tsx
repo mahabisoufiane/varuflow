@@ -12,6 +12,7 @@
  *     security boundary on its own).
  */
 import { createContext, useContext, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 
 import { api } from "@/lib/api-client";
 import { hasMinRole, type OrgRole } from "@/lib/roles";
@@ -21,7 +22,7 @@ interface MePayload {
   allowed_modules?: string[];
   plan_modules?: string[];
   plan?: string;
-  organization?: { plan?: string };
+  organization?: { plan?: string; active_plan?: string; base_currency?: string };
 }
 
 interface RoleContextValue {
@@ -29,6 +30,7 @@ interface RoleContextValue {
   allowedModules: string[];
   planModules: string[];
   plan: string | null;
+  currency: string;
   loading: boolean;
 }
 
@@ -37,6 +39,7 @@ const RoleContext = createContext<RoleContextValue>({
   allowedModules: ["*"],
   planModules: ["*"],
   plan: null,
+  currency: "SEK",
   loading: true,
 });
 
@@ -46,6 +49,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     allowedModules: ["*"],
     planModules: ["*"],
     plan: null,
+    currency: "SEK",
     loading: true,
   });
 
@@ -59,11 +63,14 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
           role: (me.role as OrgRole) ?? null,
           allowedModules: me.allowed_modules ?? ["*"],
           planModules: me.plan_modules ?? ["*"],
-          plan: me.plan ?? me.organization?.plan ?? null,
+          plan: me.plan ?? me.organization?.active_plan ?? me.organization?.plan ?? null,
+          currency: me.organization?.base_currency ?? "SEK",
           loading: false,
         });
       })
-      .catch(() => {
+      .catch((e: { status?: number }) => {
+        // Signed in, but no company yet (for example after Google sign-up): make one first.
+        if (e.status === 404) return window.location.assign(`/${document.documentElement.lang}/onboarding`);
         if (!cancelled) setValue((v) => ({ ...v, loading: false }));
       });
     return () => {
@@ -93,6 +100,7 @@ export function RoleGuard({
   fallback?: React.ReactNode;
 }) {
   const { role, loading } = useRole();
+  const t = useTranslations("app.shell");
 
   if (loading) return null;
 
@@ -100,14 +108,22 @@ export function RoleGuard({
     if (fallback !== undefined) return <>{fallback}</>;
     return (
       <div className="vf-section p-8 text-center space-y-2">
-        <h2 className="text-lg font-semibold vf-text">Not authorised</h2>
+        <h2 className="text-lg font-semibold vf-text">{t("notAuthorisedTitle")}</h2>
         <p className="text-sm vf-text-m">
-          This page requires the <strong>{minRole}</strong> role. Ask your
-          organisation owner if you need access.
+          {t.rich("notAuthorisedText", { role: minRole, strong: (chunks) => <strong>{chunks}</strong> })}
         </p>
       </div>
     );
   }
 
   return <>{children}</>;
+}
+
+/** Writes an amount with the company's currency, or with the one of the invoice. */
+export function useMoneyUnit() {
+  const { currency } = useRole();
+  return (own?: string | null) => {
+    const c = own || currency;
+    return c === "SEK" || c === "NOK" || c === "DKK" ? "kr" : c;
+  };
 }

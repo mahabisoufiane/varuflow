@@ -153,8 +153,9 @@ async def expire_grace_period(
     # Downgrade org
     await db.execute(
         update(Organization)
-        .where(Organization.id == grace.org_id)
-        .values(plan=OrgPlan.FREE)
+        # ENTERPRISE is agreed by contract and is ended by hand.
+        .where(Organization.id == grace.org_id, Organization.plan != OrgPlan.ENTERPRISE)
+        .values(plan=OrgPlan.FREE, plan_tier=None)
     )
 
     await log_action(

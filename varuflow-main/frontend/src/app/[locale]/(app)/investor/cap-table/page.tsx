@@ -5,14 +5,15 @@ import { useRouter, useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PlusCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import LoadError from "@/components/app/LoadError";
 import { toast } from "sonner";
 import styles from "./page.module.scss";
 
 interface CapTableSummary {
   total_shareholders: number;
   total_issued_shares: number;
-  by_class: { class_name: string; shares: number }[];
-  by_shareholder: { name: string; shares: number; ownership_pct: number }[];
+  by_class: { share_class_name: string; total_shares: number }[];
+  ownership: { shareholder_id: string; shareholder_name: string; total_shares: number; ownership_pct: number }[];
 }
 
 interface Shareholder {
@@ -42,8 +43,7 @@ interface Scenario {
 }
 
 interface ModelResult {
-  pre_dilution: { name: string; pct: number }[];
-  post_dilution: { name: string; pct: number }[];
+  cap_table: { shareholder_id: string; shareholder_name: string; pre_dilution_pct: number; post_dilution_pct: number }[];
 }
 
 const TYPE_COLOR: Record<string, string> = {
@@ -72,6 +72,7 @@ export default function CapTablePage() {
   const [classes, setClasses] = useState<ShareClass[]>([]);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [modelModal, setModelModal] = useState<{ id: string; result: ModelResult | null } | null>(null);
 
@@ -99,16 +100,18 @@ export default function CapTablePage() {
       const [sumRes, shRes, clRes, scRes] = await Promise.all([
         fetch(apiUrl("/api/cap-table/summary"), { headers }),
         fetch(apiUrl("/api/cap-table/shareholders"), { headers }),
-        fetch(apiUrl("/api/cap-table/classes"), { headers }),
+        fetch(apiUrl("/api/cap-table/share-classes"), { headers }),
         fetch(apiUrl("/api/cap-table/scenarios"), { headers }),
       ]);
       if (sumRes.status === 401) { router.push(`/${locale}/auth/login`); return; }
-      if (sumRes.ok) setSummary(await sumRes.json());
-      if (shRes.ok) setShareholders(await shRes.json());
-      if (clRes.ok) setClasses(await clRes.json());
-      if (scRes.ok) setScenarios(await scRes.json());
+      if (![sumRes, shRes, clRes, scRes].every((r) => r.ok)) throw new Error("cap table request failed");
+      setSummary(await sumRes.json());
+      setShareholders(await shRes.json());
+      setClasses(await clRes.json());
+      setScenarios(await scRes.json());
+      setFailed(false);
     } catch {
-      toast.error("Failed to load cap table");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -142,13 +145,13 @@ export default function CapTablePage() {
     try {
       const token = await getToken();
       if (!token) return;
-      const res = await fetch(apiUrl("/api/cap-table/classes"), {
+      const res = await fetch(apiUrl("/api/cap-table/share-classes"), {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           name: clForm.name,
           authorized_shares: clForm.authorized_shares ? parseInt(clForm.authorized_shares) : null,
-          liquidation_priority: clForm.liquidation_priority ? parseInt(clForm.liquidation_priority) : null,
+          liquidation_priority: clForm.liquidation_priority ? parseInt(clForm.liquidation_priority) : 0,
           has_anti_dilution: clForm.has_anti_dilution,
           has_voting_rights: clForm.has_voting_rights,
         }),
@@ -229,7 +232,9 @@ export default function CapTablePage() {
         <div className="text-center py-12"><RefreshCw className="h-6 w-6 animate-spin mx-auto text-muted-foreground" /></div>
       )}
 
-      {!loading && tab === "summary" && summary && (
+      {!loading && failed && <LoadError onRetry={load} />}
+
+      {!loading && !failed && tab === "summary" && summary && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="rounded-xl border bg-white shadow-sm p-4">
@@ -251,10 +256,10 @@ export default function CapTablePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {summary.by_shareholder?.map((sh) => (
-                  <tr key={sh.name}>
-                    <td className="px-4 py-3 text-gray-900">{sh.name}</td>
-                    <td className="px-4 py-3 text-right text-gray-600">{sh.shares?.toLocaleString()}</td>
+                {summary.ownership.map((sh) => (
+                  <tr key={sh.shareholder_id}>
+                    <td className="px-4 py-3 text-gray-900">{sh.shareholder_name}</td>
+                    <td className="px-4 py-3 text-right text-gray-600">{sh.total_shares.toLocaleString()}</td>
                     <td className="px-4 py-3 text-right text-gray-600">{sh.ownership_pct?.toFixed(1)}%</td>
                   </tr>
                 ))}
@@ -264,7 +269,7 @@ export default function CapTablePage() {
         </div>
       )}
 
-      {!loading && tab === "shareholders" && (
+      {!loading && !failed && tab === "shareholders" && (
         <div className="space-y-4">
           <div className="flex justify-end">
             <Button onClick={() => setShowShForm(true)} className="bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white gap-2">
@@ -324,7 +329,7 @@ export default function CapTablePage() {
         </div>
       )}
 
-      {!loading && tab === "classes" && (
+      {!loading && !failed && tab === "classes" && (
         <div className="space-y-4">
           <div className="flex justify-end">
             <Button onClick={() => setShowClForm(true)} className="bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white gap-2">
@@ -391,7 +396,7 @@ export default function CapTablePage() {
         </div>
       )}
 
-      {!loading && tab === "scenarios" && (
+      {!loading && !failed && tab === "scenarios" && (
         <div className="space-y-4">
           <div className="flex justify-end">
             <Button onClick={() => setShowScForm(true)} className="bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white gap-2">
@@ -469,9 +474,9 @@ export default function CapTablePage() {
             ) : (
               <div className="grid grid-cols-2 gap-6">
                 {[
-                  { label: "Pre-Dilution", data: modelModal.result.pre_dilution },
-                  { label: "Post-Dilution", data: modelModal.result.post_dilution },
-                ].map(({ label, data }) => (
+                  { label: "Pre-Dilution", field: "pre_dilution_pct" as const },
+                  { label: "Post-Dilution", field: "post_dilution_pct" as const },
+                ].map(({ label, field }) => (
                   <div key={label}>
                     <p className="text-xs font-semibold text-gray-700 mb-2">{label}</p>
                     <table className="w-full text-xs">
@@ -482,10 +487,10 @@ export default function CapTablePage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100">
-                        {data?.map((row) => (
-                          <tr key={row.name}>
-                            <td className="py-1 text-gray-900">{row.name}</td>
-                            <td className="py-1 text-right text-gray-600">{row.pct?.toFixed(1)}%</td>
+                        {modelModal.result?.cap_table.map((row) => (
+                          <tr key={row.shareholder_id}>
+                            <td className="py-1 text-gray-900">{row.shareholder_name}</td>
+                            <td className="py-1 text-right text-gray-600">{row[field].toFixed(1)}%</td>
                           </tr>
                         ))}
                       </tbody>

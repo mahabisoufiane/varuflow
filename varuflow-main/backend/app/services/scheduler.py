@@ -65,6 +65,7 @@ _LOCK_OPERATOR_COMMISSIONS = 811_030
 _LOCK_NPS_HEALTH = 811_031
 _LOCK_NPS_REMINDER = 811_032
 _LOCK_TRIAL_ONBOARDING = 811_033
+_LOCK_GRACE_PERIOD = 811_040
 
 
 def _get_session_factory() -> async_sessionmaker[AsyncSession]:
@@ -1423,6 +1424,7 @@ async def _subscription_pause_sweep() -> None:
         from app.features.auth.organization import Organization, SubscriptionPause
         from app.services import subscription_pause as pause_svc
         from app.services.email import send_subscription_pause_reminder_email
+        from app.services.subscription_billing import resume_charging
 
         now = datetime.now(timezone.utc)
         result = await db.execute(
@@ -1438,13 +1440,16 @@ async def _subscription_pause_sweep() -> None:
 
                 # Auto-resume if past the window.
                 if pause_svc.should_auto_resume(org.pause_ends_at, now=now):
+                    # Stripe resumes by itself at this time; saying it again is harmless.
+                    # If it does not answer, the organisation stays paused until tomorrow.
+                    await resume_charging(org)
                     # Close the open history row.
                     existing = (
                         await db.execute(
                             select(SubscriptionPause).where(
                                 SubscriptionPause.org_id == org.id,
                                 SubscriptionPause.ended_at.is_(None),
-                            )
+                            ).order_by(SubscriptionPause.started_at.desc()).limit(1)
                         )
                     ).scalar_one_or_none()
                     if existing is not None:
@@ -1566,6 +1571,41 @@ async def _quote_expiry_sweep() -> None:
     await _with_advisory_lock(_LOCK_QUOTE_EXPIRY, "quote_expiry_sweep", _impl)
 
 
+async def _grace_period_sweep() -> None:
+    """Daily: end the 7 days given to fix a failed payment.
+
+    Stripe has the last word. If the subscription is paid after all, access stays. If Stripe
+    does not answer, nothing changes until the next day.
+    """
+    async def _impl(db: AsyncSession) -> None:
+        from app.features.auth.organization import Organization
+        from app.features.billing.grace_period import SubscriptionGracePeriod
+        from app.services.grace_period import (
+            expire_grace_period,
+            get_expiring_grace_periods,
+            recover_grace_period,
+        )
+        from app.services.subscription_billing import subscription_status
+
+        # Ids first: a rollback empties the loaded rows, and one failure must not stop the rest.
+        for grace_id, org_id in [(g.id, g.org_id) for g in await get_expiring_grace_periods(db)]:
+            try:
+                grace = await db.get(SubscriptionGracePeriod, grace_id)
+                org = await db.get(Organization, org_id)
+                if org is None:
+                    continue
+                if await subscription_status(org) in ("active", "trialing"):
+                    await recover_grace_period(db, org_id)
+                else:
+                    await expire_grace_period(db, grace)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                logger.exception("grace_period_sweep failed for org %s", org_id)
+
+    await _with_advisory_lock(_LOCK_GRACE_PERIOD, "grace_period_sweep", _impl)
+
+
 async def _trial_sweep() -> None:
     """
     Daily at 02:00 Stockholm:
@@ -1586,6 +1626,8 @@ async def _trial_sweep() -> None:
                 select(Organization).where(
                     Organization.trial_ends_at.isnot(None),
                     Organization.trial_converted_at.is_(None),
+                    # Whoever already pays gets no "your trial ends" message.
+                    Organization.plan == OrgPlan.FREE,
                 )
             )
             orgs = list(result.scalars().all())
@@ -2214,6 +2256,13 @@ def create_scheduler() -> AsyncIOScheduler:
         _quote_expiry_sweep,
         trigger=CronTrigger(hour=2, minute=0),
         id="quote_expiry_sweep",
+        replace_existing=True,
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        _grace_period_sweep,
+        trigger=CronTrigger(hour=2, minute=30, timezone="Europe/Stockholm"),
+        id="grace_period_sweep",
         replace_existing=True,
         misfire_grace_time=3600,
     )

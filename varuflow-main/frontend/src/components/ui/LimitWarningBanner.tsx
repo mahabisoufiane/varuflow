@@ -4,6 +4,7 @@
 // Purpose: Yellow banner shown when org is approaching (≥80%) a plan limit.
 // Used by: any page that creates resources (products, invoices, customers, etc.)
 
+import { billingUrl } from "@/lib/plan-limits";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 
@@ -18,7 +19,7 @@ export function LimitWarningBanner({
   resource,
   current,
   limit,
-  upgradeUrl = "/en/settings/billing",
+  upgradeUrl = billingUrl(),
 }: LimitWarningBannerProps) {
   const pct = Math.round((current / limit) * 100);
   const label = resource.replace(/_/g, " ");

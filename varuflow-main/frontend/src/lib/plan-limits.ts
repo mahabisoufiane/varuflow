@@ -133,6 +133,12 @@ export function isLimitExceeded(plan: OrgPlan, resource: string, current: number
   return current >= lim;
 }
 
+/** The page where a plan is chosen, in the language that the person is reading. */
+export function billingUrl(): string {
+  const lang = typeof document === "undefined" ? "en" : document.documentElement.lang || "en";
+  return `/${lang}/settings/billing`;
+}
+
 // ── usePlanLimits hook ────────────────────────────────────────────────────────
 
 export interface PlanLimitsContext {
@@ -153,7 +159,6 @@ export interface PlanLimitsContext {
  *   if (limits.isLimitExceeded(RESOURCE_PRODUCTS, productCount)) { ... }
  */
 export function usePlanLimits(plan: OrgPlan): PlanLimitsContext {
-  const billingUrl = "/en/settings/billing";
   return {
     plan,
     getLimit:           (r) => getLimit(plan, r),
@@ -161,6 +166,6 @@ export function usePlanLimits(plan: OrgPlan): PlanLimitsContext {
     usageFraction:      (r, n) => usageFraction(plan, r, n),
     isApproachingLimit: (r, n) => isApproachingLimit(plan, r, n),
     isLimitExceeded:    (r, n) => isLimitExceeded(plan, r, n),
-    billingUrl,
+    billingUrl: billingUrl(),
   };
 }

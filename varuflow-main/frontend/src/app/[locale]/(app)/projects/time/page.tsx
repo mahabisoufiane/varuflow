@@ -55,11 +55,14 @@ export default function TimeEntriesPage() {
       const [entriesList, projList, custResult] = await Promise.all([
         api.get(`/api/projects/time-entries${params.size ? "?" + params : ""}`),
         api.get("/api/projects"),
-        api.get("/api/inventory/customers?limit=500").catch(() => ({ items: [] })),
+        api.get("/api/invoicing/customers?limit=500").catch(() => {
+        toast.error("Could not load customers");
+        return [];
+      }),
       ]);
       setEntries(entriesList);
       setProjects(projList);
-      setCustomers(custResult.items ?? custResult ?? []);
+      setCustomers(custResult);
     } catch (err) {
       if (isPlanGateError(err)) {
         setPlanBlocked({ module: (err as any).module ?? "hr", currentPlan: (err as any).currentPlan ?? "FREE" });

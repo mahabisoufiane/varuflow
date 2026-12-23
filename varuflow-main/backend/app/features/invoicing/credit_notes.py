@@ -38,10 +38,12 @@ from app.middleware.auth import get_current_member
 from app.features.invoicing.credit_note import (
     CreditNote, CreditNoteLine, CreditNoteStatus,
 )
-from app.features.invoicing.models import Customer, Invoice, InvoiceStatus, Payment
+from app.features.invoicing.models import Customer, Invoice, Payment
 from app.features.auth.organization import Organization
 from app.services import credit_note as svc_70
 from app.services.audit import log_action
+from app.services.stripe_events import close_payment_link
+from app.services.invoice_balance import close_if_settled, payable, reopen_after_void
 from app.middleware.plan_check import require_module
 
 router = APIRouter(prefix="/api/credit-notes", tags=["credit-notes"], dependencies=[Depends(require_module("invoicing"))])
@@ -496,7 +498,7 @@ async def issue_credit_note(
         )
 
     if row.invoice_id is not None:
-        inv = await db.get(Invoice, row.invoice_id)
+        inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
         if inv is None or inv.org_id != member.org_id:
             raise HTTPException(
                 status_code=404, detail="source invoice missing",
@@ -510,7 +512,7 @@ async def issue_credit_note(
         try:
             svc_70.assert_fits_invoice(
                 credit_total=row.total,
-                invoice_total=inv.total_sek,
+                invoice_total=payable(inv),
                 invoice_paid=paid,
                 invoice_credited=other,
             )
@@ -533,6 +535,10 @@ async def issue_credit_note(
     row.issued_at = datetime.now(tz=timezone.utc)
 
     await db.flush()
+    if row.invoice_id is not None:
+        # Fully credited: nothing left to pay, so no more reminders.
+        await close_if_settled(db, inv)
+        close_payment_link(inv)
     await log_action(
         db,
         action="creditnote.issued",
@@ -581,6 +587,10 @@ async def void_credit_note(
     row.void_reason = reason
 
     await db.flush()
+    if row.invoice_id is not None and prev_status == CreditNoteStatus.ISSUED:
+        inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
+        if inv is not None and inv.org_id == member.org_id:
+            await reopen_after_void(db, inv, row.total)
     await log_action(
         db,
         action="creditnote.voided",

@@ -304,8 +304,7 @@ async def convert_lead(
         # Create Customer
         customer = Customer(
             org_id=org_id,
-            name=lead.company or lead.name,
-            contact_name=lead.name,
+            company_name=lead.company or lead.name,
             email=lead.email,
             phone=lead.phone,
         )

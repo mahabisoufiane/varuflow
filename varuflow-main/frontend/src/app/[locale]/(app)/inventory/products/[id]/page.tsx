@@ -5,9 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { useRouter, useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useIntlLocale } from "@/hooks/useIntlLocale";
+import { formatPercent } from "@/lib/intl-format";
 import dynamic from "next/dynamic";
 import type { OFFResult } from "@/components/barcode/BarcodeInput";
 
@@ -15,11 +18,7 @@ import type { OFFResult } from "@/components/barcode/BarcodeInput";
 // see products/new/page.tsx for why a static import is prohibitive here.
 const BarcodeInput = dynamic(() => import("@/components/barcode/BarcodeInput"), { ssr: false });
 
-const TAX_RATES = [
-  { label: "25% — Standard", value: "25" },
-  { label: "12% — Food / Hospitality", value: "12" },
-  { label: "6% — Books / Transport", value: "6" },
-];
+const TAX_RATES = ["25", "12", "6", "0"];
 
 const UNITS = ["st", "kg", "g", "l", "ml", "m", "cm", "box", "pall", "karton", "par"];
 
@@ -30,6 +29,7 @@ interface Product {
 }
 
 export default function EditProductPage() {
+  const t = useTranslations();
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
 
@@ -67,9 +67,9 @@ export default function EditProductPage() {
       return next;
     });
     if (filled > 0) {
-      toast.success(`Auto-filled ${filled} field${filled > 1 ? "s" : ""} from OpenFoodFacts`);
+      toast.success(t("app.products.autoFilled", { count: filled }));
     } else {
-      toast.info("Fields already filled — no changes made");
+      toast.info(t("app.products.alreadyFilled"));
     }
   }
 
@@ -94,7 +94,7 @@ export default function EditProductPage() {
   }
 
   async function handleDeactivate() {
-    if (!confirm("Deactivate this product?")) return;
+    if (!confirm(t("app.products.confirmDeactivate"))) return;
     try {
       await api.delete<void>(`/api/inventory/products/${id}`);
       router.push("/inventory/products");
@@ -117,24 +117,24 @@ export default function EditProductPage() {
       <div className="flex items-start justify-between">
         <div>
           <Button asChild variant="ghost" size="sm" className="mb-2 -ml-2 text-muted-foreground">
-            <Link href="/inventory/products"><ArrowLeft className="mr-1 h-3.5 w-3.5" />Products</Link>
+            <Link href="/inventory/products"><ArrowLeft className="mr-1 h-3.5 w-3.5" />{t("console.tree.products")}</Link>
           </Button>
-          <h1 className="text-2xl font-bold text-[var(--vf-text-primary)] dark:text-gray-100">Edit Product</h1>
+          <h1 className="text-2xl font-bold text-[var(--vf-text-primary)] dark:text-gray-100">{t("app.products.edit")}</h1>
         </div>
         <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={handleDeactivate}>
-          <Trash2 className="h-4 w-4 mr-1.5" />Deactivate
+          <Trash2 className="h-4 w-4 mr-1.5" />{t("app.customers.deactivate")}
         </Button>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border bg-white p-6 dark:border-gray-700 dark:bg-gray-800">
         <div className="grid grid-cols-2 gap-4">
-          <Field id="name" label="Name *" value={form.name} onChange={(v) => set("name", v)} required />
-          <Field id="sku" label="SKU *" value={form.sku} onChange={(v) => set("sku", v)} required />
+          <Field id="name" label={t("app.products.nameLabel")} value={form.name} onChange={(v) => set("name", v)} required />
+          <Field id="sku" label={t("app.products.skuLabel")} value={form.sku} onChange={(v) => set("sku", v)} required />
         </div>
 
         {/* Barcode — full-width with camera + hardware scanner */}
         <div className="space-y-1.5">
-          <Label htmlFor="barcode">Barcode (EAN / Code128 / QR)</Label>
+          <Label htmlFor="barcode">{t("app.products.barcodeLabel")}</Label>
           <BarcodeInput
             id="barcode"
             value={form.barcode}
@@ -145,9 +145,9 @@ export default function EditProductPage() {
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field id="category" label="Category" value={form.category} onChange={(v) => set("category", v)} />
+          <Field id="category" label={t("app.common.category")} value={form.category} onChange={(v) => set("category", v)} />
           <div className="space-y-1.5">
-            <Label htmlFor="unit">Unit</Label>
+            <Label htmlFor="unit">{t("app.common.unit")}</Label>
             <select
               id="unit"
               value={form.unit}
@@ -160,8 +160,8 @@ export default function EditProductPage() {
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field id="purchase_price" label="Purchase price (SEK) *" type="number" step="0.01" value={form.purchase_price} onChange={(v) => set("purchase_price", v)} required />
-          <Field id="sell_price" label="Sell price (SEK) *" type="number" step="0.01" value={form.sell_price} onChange={(v) => set("sell_price", v)} required />
+          <Field id="purchase_price" label={t("app.products.purchasePriceLabel")} type="number" step="0.01" value={form.purchase_price} onChange={(v) => set("purchase_price", v)} required />
+          <Field id="sell_price" label={t("app.products.sellPriceLabel")} type="number" step="0.01" value={form.sell_price} onChange={(v) => set("sell_price", v)} required />
         </div>
 
         {form.purchase_price && form.sell_price && Number(form.sell_price) > 0 && (
@@ -169,15 +169,15 @@ export default function EditProductPage() {
         )}
 
         <div className="space-y-1.5">
-          <Label htmlFor="tax_rate">VAT rate</Label>
+          <Label htmlFor="tax_rate">{t("app.products.vatRate")}</Label>
           <select id="tax_rate" value={form.tax_rate} onChange={(e) => set("tax_rate", e.target.value)}
             className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)] dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100">
-            {TAX_RATES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            {TAX_RATES.map((r) => <option key={r} value={r}>{t(`app.products.tax.${r}`)}</option>)}
           </select>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="description">Description</Label>
+          <Label htmlFor="description">{t("app.common.description")}</Label>
           <textarea id="description" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)}
             className="block w-full resize-none rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)] dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100" />
         </div>
@@ -185,9 +185,9 @@ export default function EditProductPage() {
         {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 
         <div className="flex justify-end gap-3 pt-2">
-          <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={() => router.back()}>{t("common.cancel")}</Button>
           <Button type="submit" disabled={saving} className="bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white">
-            {saving ? "Saving…" : "Save changes"}
+            {saving ? t("app.common.saving") : t("app.common.saveChanges")}
           </Button>
         </div>
       </form>
@@ -196,14 +196,16 @@ export default function EditProductPage() {
 }
 
 function MarginBar({ purchase, sell }: { purchase: number; sell: number }) {
+  const t = useTranslations("app.products");
+  const tag = useIntlLocale();
   const margin = ((sell - purchase) / sell) * 100;
   const color = margin < 10 ? "bg-red-500" : margin < 25 ? "bg-amber-500" : "bg-emerald-500";
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400">
-        <span>Gross margin</span>
+        <span>{t("grossMargin")}</span>
         <span className={margin >= 25 ? "font-semibold text-emerald-600 dark:text-emerald-400" : "font-semibold text-amber-600"}>
-          {margin.toFixed(1)}%
+          {formatPercent(margin, tag, 1)}
         </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">

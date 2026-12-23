@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { Link } from "@/i18n/navigation";
-import { Target, GitBranch, Layout, Radio, Star } from "lucide-react";
+import { Target, GitBranch, Layout, Radio } from "lucide-react";
 
 const CARDS = [
   {
@@ -29,12 +29,6 @@ const CARDS = [
     description: "SMS and WhatsApp promotional campaigns to opted-in segments",
     href: "marketing/broadcasts",
   },
-  {
-    icon: Star,
-    title: "Surveys",
-    description: "Net Promoter Score surveys with trend tracking",
-    href: "marketing/surveys",
-  },
 ];
 
 export default function MarketingPage() {
@@ -46,7 +40,7 @@ export default function MarketingPage() {
       <div>
         <h1 className="text-xl font-semibold text-gray-900">Marketing Insights</h1>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Manage attribution, A/B tests, landing pages, broadcasts, and customer surveys.
+          Manage attribution, A/B tests, landing pages, and broadcasts.
         </p>
       </div>
 

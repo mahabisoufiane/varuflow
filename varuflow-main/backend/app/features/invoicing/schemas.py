@@ -20,6 +20,7 @@ class CustomerCreate(StrictModel):
     vat_number: str | None = Field(None, max_length=30)
     email: str | None = Field(None, max_length=255)
     phone: str | None = Field(None, max_length=50)
+    whatsapp_number: str | None = Field(None, max_length=50)
     address: str | None = Field(None, max_length=500)
     payment_terms_days: int = Field(30, ge=0, le=365)
 
@@ -54,6 +55,7 @@ class CustomerUpdate(StrictModel):
     vat_number: str | None = Field(None, max_length=30)
     email: str | None = Field(None, max_length=255)
     phone: str | None = Field(None, max_length=50)
+    whatsapp_number: str | None = Field(None, max_length=50)
     address: str | None = Field(None, max_length=500)
     payment_terms_days: int | None = Field(None, ge=0, le=365)
     # Reactivate an archived customer (DELETE /customers/{id} flips
@@ -82,6 +84,7 @@ class CustomerOut(BaseModel):
     vat_number: str | None
     email: str | None
     phone: str | None
+    whatsapp_number: str | None = None
     address: str | None
     payment_terms_days: int
     is_active: bool
@@ -172,6 +175,7 @@ class InvoiceOut(BaseModel):
     subtotal: Decimal
     vat_amount: Decimal
     total_sek: Decimal
+    currency: str = "SEK"
     notes: str | None
     stripe_payment_link_url: str | None = None
     stripe_payment_link_status: str | None = None
@@ -192,6 +196,7 @@ class InvoiceSummary(BaseModel):
     due_date: date
     status: InvoiceStatus
     total_sek: Decimal
+    currency: str = "SEK"
     created_at: datetime
 
     model_config = {"from_attributes": True}

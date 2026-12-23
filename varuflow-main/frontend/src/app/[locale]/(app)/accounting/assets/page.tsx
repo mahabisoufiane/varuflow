@@ -404,11 +404,7 @@ export default function AssetsPage() {
   };
 
   const handleSIE4Export = () => {
-    const url = api.downloadUrl("/api/accounting/assets/export/sie4");
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `depreciation_sie4.se`;
-    a.click();
+    api.downloadBlob("/api/accounting/assets/export/sie4", "depreciation.se").catch(() => {});
   };
 
   const totalNbv = totalNBV(assets);

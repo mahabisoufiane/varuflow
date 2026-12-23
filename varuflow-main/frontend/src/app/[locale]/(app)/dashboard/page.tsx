@@ -1,8 +1,10 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import { useMoneyUnit } from "@/components/app/RoleContext";
 import { Link } from "@/i18n/navigation";
 import { useCallback, useEffect, useState, useId } from "react";
+import { useTranslations } from "next-intl";
 import {
   AlertTriangle, ArrowRight, ArrowUpRight, ArrowDownRight,
   FileText, Package, Plus, ShoppingCart, TrendingUp,
@@ -12,6 +14,9 @@ import AiActionCards from "@/components/app/AiActionCards";
 import OnboardingChecklist from "@/components/app/OnboardingChecklist";
 import RecentActivity from "@/components/dashboard/RecentActivity";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useIntlLocale } from "@/hooks/useIntlLocale";
+import { fetchAllPages, summariseReceivables, type AgingReport, type Receivables } from "@/lib/dashboard-totals";
+import { formatDay, formatPercent, formatWhole } from "@/lib/intl-format";
 import { cn } from "@/lib/utils";
 import { Reveal } from "@/components/motion";
 import { EmptyInvoices } from "@/components/illustrations";
@@ -24,14 +29,6 @@ interface StockLevel {
   quantity: number;
   min_threshold: number;
 }
-interface Invoice {
-  id: string;
-  invoice_number: string;
-  customer: { company_name: string };
-  total_sek: string;
-  due_date: string;
-  status: string;
-}
 interface Movement {
   id: string;
   type: string;
@@ -43,9 +40,9 @@ interface RevenuePoint { month: string; invoiced: number; collected: number; }
 interface AnalyticsOverview { revenue_points: RevenuePoint[]; }
 
 /* ── Helpers ─────────────────────────────────────────────────────────────────── */
-function fmt(n: number) {
-  return n.toLocaleString("sv-SE", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-}
+const LIST_ROWS = 6;
+const MOVEMENT_TYPES = ["IN", "OUT", "ADJUSTMENT", "RESERVED"];
+const NO_RECEIVABLES: Receivables = { total: 0, count: 0, overdueCount: 0, first: [] };
 function pct(a: number, b: number) {
   if (b === 0) return 0;
   return Math.round(((a - b) / b) * 100);
@@ -114,6 +111,7 @@ function MiniBar({ data }: { data: number[] }) {
    emerald check); failed = alarmed and actionable. The two must never be
    confusable — that distinction is the point. */
 function WidgetError({ onRetry, compact = false }: { onRetry: () => void; compact?: boolean }) {
+  const t = useTranslations("app.common");
   return (
     <div className={cn(
       "m-4 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed",
@@ -121,13 +119,13 @@ function WidgetError({ onRetry, compact = false }: { onRetry: () => void; compac
       compact ? "py-4" : "py-8"
     )}>
       <AlertTriangle className="h-4 w-4 text-[var(--vf-danger)]" />
-      <p className="text-xs font-medium text-[var(--vf-danger)]">Couldn&apos;t load</p>
+      <p className="text-xs font-medium text-[var(--vf-danger)]">{t("couldNotLoad")}</p>
       <button
         type="button"
         onClick={onRetry}
         className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--vf-danger)] underline underline-offset-2 hover:opacity-80"
       >
-        <RefreshCw className="h-3 w-3" />Retry
+        <RefreshCw className="h-3 w-3" />{t("retry")}
       </button>
     </div>
   );
@@ -135,8 +133,12 @@ function WidgetError({ onRetry, compact = false }: { onRetry: () => void; compac
 
 /* ════════════════════════════════════════════════════════════════════════════ */
 export default function DashboardPage() {
+  const unit = useMoneyUnit();
+  const t = useTranslations();
+  const tag = useIntlLocale();
+  const fmt = (n: number) => formatWhole(n, tag);
   const [lowStock, setLowStock] = useState<StockLevel[]>([]);
-  const [openInvoices, setOpenInvoices] = useState<Invoice[]>([]);
+  const [receivables, setReceivables] = useState<Receivables>(NO_RECEIVABLES);
   const [recentMovements, setRecentMovements] = useState<Movement[]>([]);
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,14 +148,14 @@ export default function DashboardPage() {
   // shows an explicit error with its own retry.
   const [errs, setErrs] = useState({ stock: false, invoices: false, movements: false, overview: false });
 
-  const [now, setNow] = useState<Date | null>(null);
   const [todayLabel, setTodayLabel] = useState("");
-  const [movementDates, setMovementDates] = useState<Record<string, string>>({});
 
   const loadStock = useCallback(async () => {
     try {
-      const stock = await api.get<StockLevel[]>("/api/inventory/stock?low_stock_only=true");
-      setLowStock(stock.slice(0, 6));
+      // Every page: the card shows how many there are, the list the first few.
+      const stock = await fetchAllPages((limit, offset) =>
+        api.get<StockLevel[]>(`/api/inventory/stock?low_stock_only=true&limit=${limit}&offset=${offset}`));
+      setLowStock(stock);
       setErrs((e) => ({ ...e, stock: false }));
     } catch {
       setErrs((e) => ({ ...e, stock: true }));
@@ -162,8 +164,10 @@ export default function DashboardPage() {
 
   const loadInvoices = useCallback(async () => {
     try {
-      const invoices = await api.get<Invoice[]>("/api/invoicing/invoices?status=SENT");
-      setOpenInvoices(invoices.slice(0, 6));
+      // The aging report covers every SENT and OVERDUE invoice and takes off
+      // part payments; the invoice list is paged and filters on one status.
+      const report = await api.get<AgingReport>("/api/invoicing/aging");
+      setReceivables(summariseReceivables(report, LIST_ROWS));
       setErrs((e) => ({ ...e, invoices: false }));
     } catch {
       setErrs((e) => ({ ...e, invoices: true }));
@@ -174,11 +178,6 @@ export default function DashboardPage() {
     try {
       const movements = await api.get<Movement[]>("/api/inventory/movements?limit=8");
       setRecentMovements(movements);
-      const dates: Record<string, string> = {};
-      for (const m of movements) {
-        dates[m.id] = new Date(m.created_at).toLocaleDateString("sv-SE");
-      }
-      setMovementDates(dates);
       setErrs((e) => ({ ...e, movements: false }));
     } catch {
       setErrs((e) => ({ ...e, movements: true }));
@@ -201,10 +200,8 @@ export default function DashboardPage() {
   }, [loadStock, loadInvoices, loadMovements, loadOverview]);
 
   useEffect(() => {
-    const d = new Date();
-    setNow(d);
-    setTodayLabel(d.toLocaleDateString("sv-SE", { weekday: "long", day: "numeric", month: "long" }));
-  }, []);
+    setTodayLabel(new Date().toLocaleDateString(tag, { weekday: "long", day: "numeric", month: "long" }));
+  }, [tag]);
 
   useEffect(() => {
     loadDashboard().finally(() => setLoading(false));
@@ -219,21 +216,20 @@ export default function DashboardPage() {
   const pullProgress = Math.min(pullDistance / 60, 1);
 
   /* ── Derived ─────────────────────────────────────────────────────────── */
-  const outstanding = openInvoices.reduce((s, i) => s + Number(i.total_sek), 0);
+  const { total: outstanding, count: openCount, overdueCount, first: openInvoices } = receivables;
   const revData = (overview?.revenue_points ?? []).slice(-6).map((r) => Number(r.invoiced));
   const collectedData = (overview?.revenue_points ?? []).slice(-6).map((r) => Number(r.collected));
   const thisMonth = revData.at(-1) ?? 0;
   const lastMonth = revData.at(-2) ?? 0;
   const collectedThisMonth = collectedData.at(-1) ?? 0;
   const revDelta = pct(thisMonth, lastMonth);
-  const overdueCount = now ? openInvoices.filter((i) => new Date(i.due_date) < now).length : 0;
 
   /* ── Loading ─────────────────────────────────────────────────────────── */
   if (loading) return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-2"><Sk className="h-3 w-32" /><Sk className="h-7 w-24" /></div>
-        <div className="flex gap-2"><Sk className="h-9 w-28 rounded-lg" /><Sk className="h-9 w-28 rounded-lg" /></div>
+        <div className="flex flex-wrap gap-2"><Sk className="h-9 w-28 rounded-lg" /><Sk className="h-9 w-28 rounded-lg" /></div>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[0,1,2,3].map(i => <Sk key={i} className="h-28 rounded-xl" />)}
@@ -283,14 +279,14 @@ export default function DashboardPage() {
           <p className="text-[11px] vf-text-m capitalize tracking-widest" suppressHydrationWarning>
             {todayLabel}
           </p>
-          <h1 className="text-xl font-bold tracking-tight vf-text-1">Overview</h1>
+          <h1 className="text-xl font-bold tracking-tight vf-text-1">{t("app.dashboard.title")}</h1>
         </div>
         <div className="flex gap-2">
           <Link href="/inventory/products/new" className="vf-btn-ghost text-xs px-3 h-9">
-            <Plus className="h-3.5 w-3.5" />Product
+            <Plus className="h-3.5 w-3.5" />{t("app.common.product")}
           </Link>
           <Link href="/invoices/new" className="vf-btn text-xs px-3 h-9">
-            <Plus className="h-3.5 w-3.5" />Invoice
+            <Plus className="h-3.5 w-3.5" />{t("app.dashboard.invoice")}
           </Link>
         </div>
       </div>
@@ -304,10 +300,10 @@ export default function DashboardPage() {
       <Reveal>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3" data-testid="kpi-strip">
         <KpiCard
-          label="Outstanding"
-          value={errs.invoices ? "—" : `${fmt(outstanding)} kr`}
-          sub={errs.invoices ? "couldn't load" : `${openInvoices.length} open invoice${openInvoices.length !== 1 ? "s" : ""}`}
-          trend={!errs.invoices && overdueCount > 0 ? { label: `${overdueCount} overdue`, up: false } : undefined}
+          label={t("app.dashboard.outstanding")}
+          value={errs.invoices ? "—" : `${fmt(outstanding)} ${unit()}`}
+          sub={errs.invoices ? t("app.common.couldNotLoad") : t("app.dashboard.openInvoices", { count: openCount })}
+          trend={!errs.invoices && overdueCount > 0 ? { label: t("app.dashboard.overdueCount", { count: overdueCount }), up: false } : undefined}
           icon={<FileText className="h-4 w-4" />}
           iconCls="text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]"
           href="/invoices?status=SENT"
@@ -315,10 +311,10 @@ export default function DashboardPage() {
           sparkColor="var(--vf-brand-primary)"
         />
         <KpiCard
-          label="Invoiced this month"
-          value={errs.overview ? "—" : `${fmt(thisMonth)} kr`}
-          sub={errs.overview ? "couldn't load" : "revenue"}
-          trend={!errs.overview && lastMonth > 0 ? { label: `${revDelta > 0 ? "+" : ""}${revDelta}% vs last month`, up: revDelta >= 0 } : undefined}
+          label={t("app.dashboard.invoicedThisMonth")}
+          value={errs.overview ? "—" : `${fmt(thisMonth)} ${unit()}`}
+          sub={errs.overview ? t("app.common.couldNotLoad") : t("app.dashboard.revenue")}
+          trend={!errs.overview && lastMonth > 0 ? { label: t("app.dashboard.vsLastMonth", { pct: `${revDelta > 0 ? "+" : ""}${formatPercent(revDelta, tag)}` }), up: revDelta >= 0 } : undefined}
           icon={<TrendingUp className="h-4 w-4" />}
           iconCls="text-emerald-400 bg-emerald-500/10"
           href="/analytics"
@@ -326,20 +322,20 @@ export default function DashboardPage() {
           sparkColor="#10b981"
         />
         <KpiCard
-          label="Low stock"
-          value={errs.stock ? "—" : String(lowStock.length)}
-          sub={errs.stock ? "couldn't load" : "items need reorder"}
+          label={t("app.dashboard.lowStock")}
+          value={errs.stock ? "—" : fmt(lowStock.length)}
+          sub={errs.stock ? t("app.common.couldNotLoad") : t("app.dashboard.itemsNeedReorder", { count: lowStock.length })}
           trend={errs.stock ? undefined : lowStock.length > 0
-            ? { label: "Action needed", up: false }
-            : { label: "All stocked", up: true }}
+            ? { label: t("app.dashboard.actionNeeded"), up: false }
+            : { label: t("app.dashboard.allStocked"), up: true }}
           icon={<Package className="h-4 w-4" />}
           iconCls="text-amber-400 bg-amber-500/10"
           href="/inventory"
         />
         <KpiCard
-          label="Cash register"
-          value="Open"
-          sub="POS terminal"
+          label={t("app.dashboard.cashRegister")}
+          value={t("app.dashboard.open")}
+          sub={t("app.dashboard.posTerminal")}
           icon={<ShoppingCart className="h-4 w-4" />}
           iconCls="text-violet-400 bg-violet-500/10"
           href="/pos"
@@ -370,15 +366,15 @@ export default function DashboardPage() {
                     <FileText className="h-6 w-6 text-[var(--vf-brand-primary)]" />
                   </div>
                   <div>
-                    <p className="text-base font-semibold vf-text-1">Ready to send your first invoice?</p>
-                    <p className="mt-1 text-sm vf-text-m">Create an invoice and it will appear here with payment tracking.</p>
+                    <p className="text-base font-semibold vf-text-1">{t("app.dashboard.firstInvoiceTitle")}</p>
+                    <p className="mt-1 text-sm vf-text-m">{t("app.dashboard.firstInvoiceText")}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Link href="/invoices/new" className="vf-btn-secondary text-xs px-3.5 h-8">
-                      <Plus className="h-3.5 w-3.5" />Create invoice
+                      <Plus className="h-3.5 w-3.5" />{t("app.dashboard.createInvoice")}
                     </Link>
                     <Link href="/customers/new" className="vf-btn-ghost text-xs px-3.5 h-8">
-                      Add customer first <ArrowRight className="h-3 w-3" />
+                      {t("app.dashboard.addCustomerFirst")} <ArrowRight className="h-3 w-3" />
                     </Link>
                   </div>
                 </div>
@@ -391,20 +387,20 @@ export default function DashboardPage() {
                 <div className="flex items-start justify-between mb-5">
                   <div>
                     <p className="text-[10px] vf-text-m font-semibold uppercase tracking-[0.14em]">
-                      Total receivables
+                      {t("app.dashboard.totalReceivables")}
                     </p>
                     <p className="mt-1.5 text-[42px] font-bold tracking-tight leading-none tabular-nums vf-text-1">
                       {fmt(outstanding)}
-                      <span className="ml-2 text-lg font-normal vf-text-m">SEK</span>
+                      <span className="ml-2 text-lg font-normal vf-text-m">{unit()}</span>
                     </p>
                     <p className="mt-2 text-sm vf-text-m">
-                      {openInvoices.length} {openInvoices.length === 1 ? "invoice" : "invoices"} awaiting payment
+                      {t("app.dashboard.awaitingCount", { count: openCount })}
                     </p>
                   </div>
                   {overdueCount > 0 && (
                     <div className={styles.overdueBadge}>
                       <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
-                      <span className="text-[11px] font-semibold text-red-400">{overdueCount} overdue</span>
+                      <span className="text-[11px] font-semibold text-red-400">{t("app.dashboard.overdueCount", { count: overdueCount })}</span>
                     </div>
                   )}
                 </div>
@@ -412,7 +408,7 @@ export default function DashboardPage() {
                 {revData.length > 1 && (
                   <div className="mb-5">
                     <p className="text-[10px] vf-text-m uppercase tracking-[0.12em] mb-2.5">
-                      Monthly invoiced · last {revData.length} months
+                      {t("app.dashboard.monthlyInvoiced", { count: revData.length })}
                     </p>
                     <MiniBar data={revData} />
                   </div>
@@ -422,7 +418,7 @@ export default function DashboardPage() {
                   <div className={cn("mb-5", styles.collectedBadge)}>
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     <span className="text-[11px] text-emerald-500 font-medium">
-                      {fmt(collectedThisMonth)} kr collected this month
+                      {t("app.dashboard.collectedThisMonth", { amount: fmt(collectedThisMonth) })}
                     </span>
                   </div>
                 )}
@@ -430,11 +426,11 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2">
                   <Link href="/invoices?status=SENT"
                     className="vf-btn-secondary text-xs px-3.5 h-8">
-                    View invoices <ArrowUpRight className="h-3 w-3" />
+                    {t("app.dashboard.viewInvoices")} <ArrowUpRight className="h-3 w-3" />
                   </Link>
                   <Link href="/analytics"
                     className="vf-btn-ghost text-xs px-3.5 h-8">
-                    Analytics <ArrowRight className="h-3 w-3" />
+                    {t("nav.analytics")} <ArrowRight className="h-3 w-3" />
                   </Link>
                 </div>
               </>
@@ -445,15 +441,15 @@ export default function DashboardPage() {
         {/* Quick actions */}
         <div className="vf-section p-4 flex flex-col">
           <p className="text-[10px] font-semibold vf-text-m uppercase tracking-widest mb-3 px-1">
-            Quick actions
+            {t("app.dashboard.quickActions")}
           </p>
           <div className="flex flex-col gap-[2px] flex-1">
             {[
-              { href: "/invoices/new",           icon: FileText,     label: "New invoice",   cls: "text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]"  },
-              { href: "/inventory/products/new", icon: Package,      label: "Add product",   cls: "text-amber-400 bg-amber-500/10"    },
-              { href: "/customers/new",          icon: Users,        label: "Add customer",  cls: "text-emerald-400 bg-emerald-500/10" },
-              { href: "/pos",                    icon: ShoppingCart, label: "Open register", cls: "text-violet-400 bg-violet-500/10"  },
-              { href: "/ai",                     icon: Zap,          label: "AI insights",   cls: "text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]"  },
+              { href: "/invoices/new",           icon: FileText,     label: t("console.create.newInvoice"), cls: "text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]"  },
+              { href: "/inventory/products/new", icon: Package,      label: t("app.dashboard.addProduct"), cls: "text-amber-400 bg-amber-500/10"    },
+              { href: "/customers/new",          icon: Users,        label: t("app.dashboard.addCustomer"), cls: "text-emerald-400 bg-emerald-500/10" },
+              { href: "/pos",                    icon: ShoppingCart, label: t("app.dashboard.openRegister"), cls: "text-violet-400 bg-violet-500/10"  },
+              { href: "/ai",                     icon: Zap,          label: t("app.dashboard.aiInsights"), cls: "text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]"  },
             ].map(({ href, icon: Icon, label, cls }) => (
               <Link key={href} href={href}
                 className="vf-row flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium vf-text-2 hover:vf-text-1 transition-colors group">
@@ -475,10 +471,10 @@ export default function DashboardPage() {
         <div className="vf-section">
           <div className="vf-section-header">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold vf-text-1">
-              <FileText className="h-4 w-4 text-[var(--vf-brand-primary)]" />Awaiting payment
+              <FileText className="h-4 w-4 text-[var(--vf-brand-primary)]" />{t("app.dashboard.awaitingPayment")}
             </h2>
             <Link href="/invoices" className="flex items-center gap-1 text-xs vf-text-m hover:vf-text-2 transition-colors">
-              All <ArrowRight className="h-3 w-3" />
+              {t("app.common.all")} <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
           {errs.invoices ? (
@@ -488,29 +484,29 @@ export default function DashboardPage() {
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/10">
                 <CheckCircle2 className="h-6 w-6 text-emerald-400" />
               </div>
-              <p className="text-sm font-medium vf-text-2">All clear</p>
-              <p className="text-xs vf-text-m mt-0.5">No outstanding invoices</p>
+              <p className="text-sm font-medium vf-text-2">{t("app.dashboard.allClear")}</p>
+              <p className="text-xs vf-text-m mt-0.5">{t("app.dashboard.noOutstanding")}</p>
             </div>
           ) : (
             <div className="vf-divide">
               {openInvoices.map((inv) => {
-                const overdue = now != null && new Date(inv.due_date) < now;
+                const overdue = inv.days_overdue > 0;
                 return (
-                  <div key={inv.id} className="vf-row flex items-center gap-3 px-5 py-3.5">
+                  <div key={inv.invoice_id} className="vf-row flex items-center gap-3 px-5 py-3.5">
                     {overdue
-                      ? <span className="pill-overdue shrink-0">Overdue</span>
+                      ? <span className="pill-overdue shrink-0">{t("app.invoiceStatus.OVERDUE")}</span>
                       : <span className="h-2 w-2 rounded-full bg-[var(--vf-brand-primary)] shrink-0" />
                     }
                     <div className="flex-1 min-w-0">
-                      <Link href={`/invoices/${inv.id}`}
+                      <Link href={`/invoices/${inv.invoice_id}`}
                         className="text-[13px] font-medium hover:text-[var(--vf-brand-primary)] transition-colors vf-text-1">
                         {inv.invoice_number}
                       </Link>
-                      <p className="text-xs vf-text-m truncate">{inv.customer.company_name}</p>
+                      <p className="text-xs vf-text-m truncate">{inv.customer}</p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="font-mono text-[13px] font-semibold vf-text-1">{fmt(Number(inv.total_sek))} kr</p>
-                      <p className="text-[11px] vf-text-m">Due {inv.due_date}</p>
+                      <p className="font-mono text-[13px] font-semibold vf-text-1">{fmt(Number(inv.total_sek))} {unit()}</p>
+                      <p className="text-[11px] vf-text-m">{t("app.dashboard.dueOn", { date: formatDay(inv.due_date, tag) })}</p>
                     </div>
                   </div>
                 );
@@ -523,10 +519,10 @@ export default function DashboardPage() {
         <div className="vf-section">
           <div className="vf-section-header">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold vf-text-1">
-              <Package className="h-4 w-4 text-amber-400" />Low stock alerts
+              <Package className="h-4 w-4 text-amber-400" />{t("app.dashboard.lowStockAlerts")}
             </h2>
             <Link href="/inventory" className="flex items-center gap-1 text-xs vf-text-m hover:vf-text-2 transition-colors">
-              All <ArrowRight className="h-3 w-3" />
+              {t("app.common.all")} <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
           {errs.stock ? (
@@ -536,12 +532,12 @@ export default function DashboardPage() {
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/10">
                 <CheckCircle2 className="h-6 w-6 text-emerald-400" />
               </div>
-              <p className="text-sm font-medium vf-text-2">Fully stocked</p>
-              <p className="text-xs vf-text-m mt-0.5">All products above minimum</p>
+              <p className="text-sm font-medium vf-text-2">{t("app.dashboard.fullyStocked")}</p>
+              <p className="text-xs vf-text-m mt-0.5">{t("app.dashboard.aboveMinimum")}</p>
             </div>
           ) : (
             <div className="vf-divide">
-              {lowStock.map((sl, i) => {
+              {lowStock.slice(0, LIST_ROWS).map((sl, i) => {
                 const ratio = sl.min_threshold > 0 ? sl.quantity / sl.min_threshold : 1;
                 const urgent = ratio <= 0.5;
                 return (
@@ -558,9 +554,9 @@ export default function DashboardPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <p className={cn("text-[15px] font-bold tabular-nums", urgent ? "text-red-400" : "text-amber-400")}>
-                        {sl.quantity}
+                        {fmt(sl.quantity)}
                       </p>
-                      <p className="text-[11px] vf-text-m">min {sl.min_threshold}</p>
+                      <p className="text-[11px] vf-text-m">{t("app.common.minQty", { qty: fmt(sl.min_threshold) })}</p>
                     </div>
                   </div>
                 );
@@ -577,21 +573,21 @@ export default function DashboardPage() {
       <div className="vf-section">
         <div className="vf-section-header">
           <h2 className="flex items-center gap-2 text-[13px] font-semibold vf-text-1">
-            <Activity className="h-4 w-4 vf-text-m" />Recent movements
+            <Activity className="h-4 w-4 vf-text-m" />{t("app.dashboard.recentMovements")}
           </h2>
           <Link href="/inventory/movements"
             className="flex items-center gap-1 text-xs vf-text-m hover:vf-text-2 transition-colors">
-            All <ArrowRight className="h-3 w-3" />
+            {t("app.common.all")} <ArrowRight className="h-3 w-3" />
           </Link>
         </div>
         {errs.movements ? (
           <WidgetError onRetry={loadMovements} compact />
         ) : recentMovements.length === 0 ? (
           <div className="py-10 text-center">
-            <p className="text-sm font-medium vf-text-2">No stock movements yet</p>
-            <p className="text-xs vf-text-m mt-0.5">Add products to inventory to start tracking stock.</p>
+            <p className="text-sm font-medium vf-text-2">{t("app.dashboard.noMovements")}</p>
+            <p className="text-xs vf-text-m mt-0.5">{t("app.dashboard.noMovementsText")}</p>
             <Link href="/inventory/products/new" className="mt-3 inline-flex items-center gap-1 text-xs text-[var(--vf-brand-primary)] hover:text-[var(--vf-brand-primary)]">
-              <Plus className="h-3 w-3" />Add first product
+              <Plus className="h-3 w-3" />{t("app.dashboard.addFirstProduct")}
             </Link>
           </div>
         ) : (
@@ -602,12 +598,12 @@ export default function DashboardPage() {
                   "shrink-0 w-8 rounded-md py-0.5 text-center text-[10px] font-bold",
                   m.type === "IN"  ? "bg-emerald-500/15 text-emerald-500" :
                   m.type === "OUT" ? "bg-red-500/15 text-red-400" : "vf-glass text-slate-500"
-                )}>{m.type}</span>
+                )}>{MOVEMENT_TYPES.includes(m.type) ? t(`app.dashboard.movement.${m.type}`) : m.type}</span>
                 <span className="flex-1 min-w-0 truncate text-[13px] font-medium vf-text-2">
                   {m.product.name}
                 </span>
-                <span className="shrink-0 tabular-nums text-[13px] font-semibold vf-text-2">{m.quantity}</span>
-                <span className="shrink-0 text-[11px] vf-text-m">{movementDates[m.id] ?? ""}</span>
+                <span className="shrink-0 tabular-nums text-[13px] font-semibold vf-text-2">{fmt(m.quantity)}</span>
+                <span className="shrink-0 text-[11px] vf-text-m">{formatDay(m.created_at, tag)}</span>
               </div>
             ))}
           </div>

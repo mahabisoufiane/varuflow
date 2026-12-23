@@ -675,7 +675,6 @@ async def create_sale(
             subtotal=subtotal,
             vat_amount=vat_total,
             total_sek=total,
-            currency="SEK",
             notes=f"Fakturakonto — POS sale {sale_number}",
         )
         db.add(invoice)
@@ -837,6 +836,7 @@ async def offline_sync(
     bad product) doesn't block the rest of the batch. The caller should
     inspect `results` and keep only `error` entries in its retry queue.
     """
+    org_id = _org(ctx)
     try:
         results: list[SyncResultItem] = []
         created = duplicates = errors = 0
@@ -922,6 +922,12 @@ async def refund_sale(
         raise HTTPException(status_code=404, detail="Sale not found")
     if sale.is_refunded:
         raise HTTPException(status_code=409, detail="Sale already refunded")
+    if sale.payment_method == PosPaymentMethod.ACCOUNT:
+        # The customer got an invoice. Refunding only the sale would leave the invoice to be paid.
+        raise HTTPException(
+            status_code=409,
+            detail="This sale was invoiced. Make a credit note for the invoice instead.",
+        )
 
     sale.is_refunded = True
     sale.refunded_at = datetime.now(timezone.utc)

@@ -442,10 +442,10 @@ export default function SignaturesPage() {
                 </div>
 
                 <div className="flex gap-2">
-                  <a href={api.downloadUrl(`/api/mobile/signatures/${s.id}/pdf`)} target="_blank" rel="noopener noreferrer"
+                  <button type="button" onClick={() => api.downloadBlob(`/api/mobile/signatures/${s.id}/pdf`, `signature-${s.id.slice(0, 8)}.pdf`).catch(() => {})}
                     className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-blue-200 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50">
                     <FileText className="h-3.5 w-3.5" /> PDF
-                  </a>
+                  </button>
                   {s.svg_data.startsWith("data:image/") && (
                     <a href={s.svg_data} download={`sig-${s.id}.png`}
                       className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50">

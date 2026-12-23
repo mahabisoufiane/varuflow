@@ -203,11 +203,16 @@ async def get_current_member(
 
     In development mode, auto-creates the dev org + member on first request.
     """
-    # Country workspace: honour X-Branch-Org-Id if the user has access.
+    # Country workspace: honour X-Branch-Org-Id if the user has access. The checks
+    # below (IP allowlist) apply to it exactly as they do to the default organisation.
+    member = None
     branch_org_header = request.headers.get("X-Branch-Org-Id")
     if branch_org_header:
         try:
             branch_org_id = uuid.UUID(branch_org_header)
+        except (ValueError, AttributeError):
+            branch_org_id = None  # Invalid UUID — fall through to default resolution
+        if branch_org_id is not None:
             branch_result = await db.execute(
                 select(OrganizationMember)
                 .where(
@@ -216,11 +221,7 @@ async def get_current_member(
                 )
                 .limit(1)
             )
-            branch_member = branch_result.scalar_one_or_none()
-            if branch_member:
-                return MemberCtx(current_user, branch_member)
-        except (ValueError, AttributeError):
-            pass  # Invalid UUID — fall through to default resolution
+            member = branch_result.scalar_one_or_none()
 
     # A user may legitimately belong to multiple organizations (they've been
     # invited to a partner's org in addition to their own). There is no
@@ -228,13 +229,14 @@ async def get_current_member(
     # membership. ``scalar_one_or_none()`` would raise MultipleResultsFound
     # and 500 the user out of the app entirely \u2014 picking .first() on a
     # stable ordering keeps them logged in while we build the switcher.
-    result = await db.execute(
-        select(OrganizationMember)
-        .where(OrganizationMember.user_id == current_user["user_id"])
-        .order_by(OrganizationMember.created_at.asc(), OrganizationMember.id.asc())
-        .limit(1)
-    )
-    member = result.scalar_one_or_none()
+    if member is None:
+        result = await db.execute(
+            select(OrganizationMember)
+            .where(OrganizationMember.user_id == current_user["user_id"])
+            .order_by(OrganizationMember.created_at.asc(), OrganizationMember.id.asc())
+            .limit(1)
+        )
+        member = result.scalar_one_or_none()
 
     if not member:
         if (
@@ -264,7 +266,7 @@ async def get_current_member(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Organization not found. Complete onboarding first.",
             )
-# Item 25: enforce the org-level IP allowlist. Presence semantics —
+    # Item 25: enforce the org-level IP allowlist. Presence semantics —
     # an org with zero entries is "allowlist disabled" (allow-by-default);
     # one or more entries is "deny by default, allow only matching".
     # The check runs after member resolution so the per-request cost is
@@ -296,13 +298,13 @@ async def get_current_member(
                 },
             )
 
-    
     # Load org plan for backward-compat dict access (member["plan"])
     _plan = None
     try:
         _org = await db.get(Organization, member.org_id)
         if _org is not None:
-            _plan = _org.plan
+            from app.services.plan_access import effective_plan
+            _plan = effective_plan(_org)
     except Exception:
         pass
 
@@ -329,11 +331,10 @@ async def require_mfa_if_enforced(
     ``/settings/security`` instead of showing a generic permissions
     error.
 
-    Users authenticated via Supabase-only (no local ``AuthUser`` row)
-    are treated as not-enrolled — they must migrate to local auth to
-    satisfy the rule. This is the documented posture: once an org
-    trips the enforcement threshold, the owner's account gets moved
-    to the local auth system as part of the upgrade flow.
+    The web app signs in through Supabase. There the rule is met by a session
+    that has passed the second factor (``aal2``). An owner who has a factor but
+    has not entered the code yet gets ``methods: ["supabase"]``: ask for the code.
+    An empty ``methods`` means: set up two-factor first.
     """
     current_user, member = ctx
 
@@ -358,6 +359,8 @@ async def require_mfa_if_enforced(
 
     if not is_mfa_required_for_owner(org.plan, int(member_count)):
         return ctx
+    if current_user.get("aal") == "aal2":
+        return ctx
 
     user_id = current_user.get("user_id")
     # user_id may be a str (JWT claim) or a UUID (tests / overrides).
@@ -366,6 +369,20 @@ async def require_mfa_if_enforced(
     if auth_user and auth_user.totp_enabled:
         return ctx
 
+    # Imported here: second_factor needs nothing from this module at import time, but its imports do.
+    from app.services.second_factor import SecondFactorUnavailable, supabase_has_verified_factor
+    try:
+        enrolled = await supabase_has_verified_factor(user_id)
+    except SecondFactorUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "MFA_CHECK_UNAVAILABLE",
+                "message": "We could not check your two-factor settings. Please try again shortly.",
+                "methods": [],
+            },
+        )
+
     # Dedicated machine-readable error so the frontend can redirect the
     # owner to /settings/security without brittle string matching.
     raise HTTPException(
@@ -373,9 +390,12 @@ async def require_mfa_if_enforced(
         detail={
             "code": "MFA_REQUIRED",
             "message": (
+                "Enter your two-factor code to continue."
+                if enrolled else
                 "Two-factor authentication is required for owners on this "
                 "plan. Enable TOTP from Settings → Security to continue."
             ),
+            "methods": ["supabase"] if enrolled else [],
         },
     )
 

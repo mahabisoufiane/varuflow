@@ -1,13 +1,14 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import { Plans, type PlanInfo } from "@/components/billing/Plans";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useEffect, useState } from "react";
 import { Pause, Play, Clock, History, AlertTriangle } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 
 interface PauseStatus {
   is_paused: boolean;
@@ -29,6 +30,9 @@ interface PauseHistory {
 
 export default function BillingSettingsPage() {
   const t = useTranslations("billing_pause");
+  const format = useFormatter();
+  const day = (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium" });
+  const [me, setMe] = useState<{ role: string; organization: PlanInfo } | null>(null);
   const [status, setStatus] = useState<PauseStatus | null>(null);
   const [history, setHistory] = useState<PauseHistory[]>([]);
   const [days, setDays] = useState("30");
@@ -51,9 +55,14 @@ export default function BillingSettingsPage() {
     }
   }
 
+  const loadMe = () => api.get<{ role: string; organization: PlanInfo }>("/api/auth/me").then(setMe).catch((e: Error) => setError(e.message));
+
   useEffect(() => {
     load();
+    loadMe();
   }, []);
+
+  const canPause = !!me && me.role !== "MEMBER" && (me.organization.plan !== "FREE" || !!status?.is_paused);
 
   async function handlePause() {
     setLoading(true);
@@ -94,12 +103,14 @@ export default function BillingSettingsPage() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+        <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {status?.is_paused ? (
+      {me && <Plans org={me.organization} isOwner={me.role === "OWNER"} onChange={loadMe} />}
+
+      {canPause && (status?.is_paused ? (
         <div className="rounded-lg border border-amber-500/50 bg-amber-50/60 p-5 dark:bg-amber-950/20">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600" />
@@ -110,7 +121,7 @@ export default function BillingSettingsPage() {
                 {status.pause_ends_at && (
                   <>
                     {" · "}
-                    {new Date(status.pause_ends_at).toLocaleDateString()}
+                    {day(status.pause_ends_at)}
                   </>
                 )}
               </div>
@@ -144,8 +155,9 @@ export default function BillingSettingsPage() {
               ) : (
                 <div className="mt-3 space-y-3">
                   <div>
-                    <Label>{t("days_label")}</Label>
+                    <Label htmlFor="pause-days">{t("days_label")}</Label>
                     <Input
+                      id="pause-days"
                       type="number"
                       min={1}
                       max={90}
@@ -157,8 +169,9 @@ export default function BillingSettingsPage() {
                     </p>
                   </div>
                   <div>
-                    <Label>{t("reason_label")}</Label>
+                    <Label htmlFor="pause-reason">{t("reason_label")}</Label>
                     <Input
+                      id="pause-reason"
                       placeholder={t("reason_placeholder")}
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
@@ -181,7 +194,7 @@ export default function BillingSettingsPage() {
             </div>
           </div>
         </div>
-      )}
+      ))}
 
       {history.length > 0 && (
         <div className="rounded-lg border bg-card">
@@ -193,9 +206,9 @@ export default function BillingSettingsPage() {
               <div key={h.id} className="flex items-center justify-between p-4 text-sm">
                 <div>
                   <div className="font-medium">
-                    {new Date(h.started_at).toLocaleDateString()}
+                    {day(h.started_at)}
                     {h.ended_at
-                      ? ` → ${new Date(h.ended_at).toLocaleDateString()}`
+                      ? ` → ${day(h.ended_at)}`
                       : ` → ${t("ongoing")}`}
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">

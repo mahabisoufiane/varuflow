@@ -447,7 +447,7 @@ async def download_portal_invoice_pdf(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    pdf_bytes = _generate_invoice_pdf(inv)
+    pdf_bytes = _generate_invoice_pdf(inv, await db.get(Organization, org_id))
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -2228,27 +2228,32 @@ async def download_invoices_zip(
 ):
     """ZIP archive containing PDFs for all customer invoices."""
     import io
+    import logging
     import zipfile
     from fastapi.responses import StreamingResponse as SR
 
     customer_id, org_id = portal
     invoices = (await db.execute(
-        select(Invoice).where(
+        select(Invoice)
+        .options(selectinload(Invoice.customer), selectinload(Invoice.line_items))
+        .where(
             Invoice.customer_id == customer_id,
             Invoice.org_id == org_id,
             Invoice.status != InvoiceStatus.DRAFT,
         ).order_by(Invoice.issue_date.desc())
     )).scalars().all()
+    org = await db.get(Organization, org_id)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for inv in invoices:
             try:
-                pdf_bytes = _generate_invoice_pdf(inv)
+                pdf_bytes = _generate_invoice_pdf(inv, org)
                 fname = f"{inv.invoice_number or str(inv.id)}.pdf"
                 zf.writestr(fname, pdf_bytes)
             except Exception:
-                pass  # skip single invoice failures
+                # One bad invoice must not cost the customer the others.
+                logging.getLogger(__name__).exception("portal invoices zip: pdf failed for invoice %s", inv.id)
     buf.seek(0)
     return SR(
         iter([buf.read()]),

@@ -20,13 +20,14 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.features.inventory.import_job import ImportJob
-from app.middleware.plan_check import require_module
+from app.middleware.plan_check import enforce_limit, get_limit_key, require_module
+from app.services.plan_limits import RESOURCE_CUSTOMERS, RESOURCE_PRODUCTS
 
 router = APIRouter(prefix="/api/data-import", tags=["data_import"], dependencies=[Depends(require_module("inventory"))])
 log = logging.getLogger(__name__)
@@ -441,6 +442,8 @@ async def execute_job(
 
         if job.import_type == "customers":
             from app.features.invoicing.models import Customer
+            have = await db.scalar(select(func.count()).select_from(Customer).where(Customer.org_id == org_id, Customer.is_active.is_(True))) or 0
+            enforce_limit(await get_limit_key(ctx[1], db), RESOURCE_CUSTOMERS, have + len(data_rows) - 1)
             for r_idx, row in enumerate(data_rows, start=2):
                 try:
                     name = dest(row, "company_name")
@@ -466,6 +469,8 @@ async def execute_job(
 
         elif job.import_type == "products":
             from app.features.inventory.models import Product
+            have = await db.scalar(select(func.count()).select_from(Product).where(Product.org_id == org_id)) or 0
+            enforce_limit(await get_limit_key(ctx[1], db), RESOURCE_PRODUCTS, have + len(data_rows) - 1)
             for r_idx, row in enumerate(data_rows, start=2):
                 try:
                     name = dest(row, "name")

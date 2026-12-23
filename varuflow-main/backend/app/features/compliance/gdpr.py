@@ -431,7 +431,7 @@ async def bokforing_export(
             seen_pdf_names: set[str] = set()
             for inv in invoices:
                 try:
-                    pdf_bytes = _generate_invoice_pdf(inv)
+                    pdf_bytes = _generate_invoice_pdf(inv, org)
                 except Exception:  # pragma: no cover — per-invoice render failure
                     log.exception(
                         "bokforing_export: pdf render failed for invoice %s", inv.id

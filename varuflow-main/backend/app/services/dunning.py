@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.invoicing.dunning import DunningEvent
 from app.features.invoicing.models import Customer, Invoice, InvoiceStatus
+from app.services.invoice_balance import invoice_due
 from app.features.auth.organization import Organization
 from app.services.audit import log_action
 from app.services.email import send_dunning_email
@@ -153,12 +154,16 @@ async def dispatch_dunning_channels(
     channels = STAGE_CHANNELS.get(stage, ("email",))
     results: dict[str, bool] = {}
 
+    due = await invoice_due(db, invoice)
+    if due <= 0:
+        return results  # settled by payments or credit notes: nothing to remind about
     # Compose the short WhatsApp/SMS body once — both channels reuse it.
     short_body = render_whatsapp_body(
         stage=stage,
         customer_name=customer.company_name,
         invoice_number=invoice.invoice_number,
-        amount_sek=str(invoice.total_sek),
+        amount_sek=str(due),
+        currency=invoice.currency,
         days_overdue=days_overdue,
         org_name=org.name,
     )
@@ -177,7 +182,8 @@ async def dispatch_dunning_channels(
                             to_email=customer.email,
                             customer_name=customer.company_name,
                             invoice_number=invoice.invoice_number,
-                            amount_sek=str(invoice.total_sek),
+                            amount_sek=str(due),
+        currency=invoice.currency,
                             days_overdue=days_overdue,
                             stage=stage,
                             org_name=org.name,

@@ -1,161 +1,151 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import { api } from "@/lib/api-client"
-import { AlertTriangle, Send, Clock, ChevronRight } from "lucide-react"
+import LoadError from "@/components/app/LoadError"
+import { CheckCircle, Clock, Send } from "lucide-react"
 import { toast } from "sonner"
 
-interface DunningItem {
-  id: string
+/** Row of GET /api/invoicing/aging. `total_sek` is what is still unpaid. */
+interface OverdueInvoice {
   invoice_id: string
   invoice_number: string
-  customer_name: string
-  customer_email: string
-  amount_due: number
-  currency: string
+  customer: string
+  total_sek: string
   due_date: string
   days_overdue: number
-  stage: number
-  last_reminder_sent: string | null
-  status: string
 }
 
-const stageConfig: Record<number, { label: string; color: string }> = {
-  1: { label: "1 day", color: "bg-yellow-100 text-yellow-800" },
-  2: { label: "7 days", color: "bg-orange-100 text-orange-800" },
-  3: { label: "14 days", color: "bg-red-100 text-red-800" },
-  4: { label: "30+ days", color: "bg-red-200 text-red-900" },
-}
+type AgingReport = Record<"days_1_30" | "days_31_60" | "days_61_90" | "days_90_plus", OverdueInvoice[]>
 
-function getStage(daysOverdue: number): number {
-  if (daysOverdue >= 30) return 4
-  if (daysOverdue >= 14) return 3
-  if (daysOverdue >= 7) return 2
-  return 1
-}
+const STAGES = [
+  { key: "stage_1", from: 1, color: "bg-yellow-100 text-yellow-800" },
+  { key: "stage_2", from: 7, color: "bg-orange-100 text-orange-800" },
+  { key: "stage_3", from: 14, color: "bg-red-100 text-red-800" },
+  { key: "stage_4", from: 30, color: "bg-red-200 text-red-900" },
+] as const
+
+const stageOf = (daysOverdue: number) =>
+  [...STAGES].reverse().find((s) => daysOverdue >= s.from) ?? STAGES[0]
 
 export default function DunningPage() {
-  const t = useTranslations()
-  const [items, setItems] = useState<DunningItem[]>([])
+  const t = useTranslations("dunning")
+  const [items, setItems] = useState<OverdueInvoice[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [sending, setSending] = useState<string | null>(null)
 
-  useEffect(() => {
-    fetchDunning()
-  }, [])
-
-  async function fetchDunning() {
+  const load = useCallback(async () => {
+    setLoading(true)
     try {
-      setLoading(true)
-      const data = await api.get("/api/invoices/dunning")
-      setItems(data)
-    } catch (error) {
-      toast.error("Failed to load dunning data. Please try again.")
+      const r = await api.get<AgingReport>("/api/invoicing/aging")
+      setItems([...r.days_90_plus, ...r.days_61_90, ...r.days_31_60, ...r.days_1_30])
+      setFailed(false)
+    } catch {
+      setFailed(true)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  async function sendReminder(itemId: string) {
+  useEffect(() => { load() }, [load])
+
+  async function sendReminder(invoiceId: string) {
+    setSending(invoiceId)
     try {
-      await api.post(`/api/invoices/dunning/${itemId}/remind`, {})
-      toast.success("Reminder sent successfully.")
-      fetchDunning()
-    } catch (error) {
-      toast.error("Failed to send reminder.")
+      const r = await api.post<{ status: string; message: string }>(
+        "/api/ai/actions/send-reminder", { invoice_id: invoiceId },
+      )
+      // "skipped" means no email left: already reminded today, or email is not set up.
+      if (r.status === "sent") toast.success(t("reminder_sent"))
+      else toast.warning(`${t("reminder_not_sent")} ${r.message ?? ""}`)
+    } catch (e) {
+      toast.error(`${t("reminder_not_sent")} ${e instanceof Error ? e.message : ""}`)
+    } finally {
+      setSending(null)
     }
   }
-
-  const stageCounts = items.reduce<Record<number, number>>((acc, item) => {
-    const s = item.stage ?? getStage(item.days_overdue)
-    acc[s] = (acc[s] || 0) + 1
-    return acc
-  }, {})
 
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold vf-text-1">Dunning Management</h1>
-        <p className="vf-text-m mt-1">Track and manage overdue invoice reminders</p>
-      </div>
-
-      <div className="grid grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((stage) => {
-          const cfg = stageConfig[stage]
-          return (
-            <div key={stage} className="vf-bg-card vf-border rounded-lg p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${cfg.color}`}>
-                  {cfg.label}
-                </span>
-                <Clock className="w-4 h-4 vf-text-m" />
-              </div>
-              <p className="text-2xl font-semibold vf-text-1">{stageCounts[stage] || 0}</p>
-              <p className="text-sm vf-text-m">invoices</p>
-            </div>
-          )
-        })}
+        <h1 className="text-2xl font-semibold vf-text-1">{t("title")}</h1>
+        <p className="vf-text-m mt-1">{t("description")}</p>
       </div>
 
       {loading ? (
-        <div className="vf-bg-card vf-border rounded-lg p-8 text-center vf-text-m">
-          Loading...
-        </div>
-      ) : items.length === 0 ? (
-        <div className="vf-bg-card vf-border rounded-lg p-12 text-center">
-          <AlertTriangle className="w-12 h-12 mx-auto mb-4 vf-text-m" />
-          <p className="vf-text-1 font-medium">No overdue invoices</p>
-          <p className="vf-text-m mt-1">All invoices are paid on time.</p>
-        </div>
+        <div className="vf-bg-card vf-border rounded-lg p-8 text-center vf-text-m">{t("loading")}</div>
+      ) : failed ? (
+        <LoadError onRetry={load} />
       ) : (
-        <div className="vf-bg-card vf-border rounded-lg overflow-hidden">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b vf-border">
-                <th className="text-left px-4 py-3 vf-text-m text-sm font-medium">Invoice</th>
-                <th className="text-left px-4 py-3 vf-text-m text-sm font-medium">Customer</th>
-                <th className="text-right px-4 py-3 vf-text-m text-sm font-medium">Amount</th>
-                <th className="text-left px-4 py-3 vf-text-m text-sm font-medium">Due Date</th>
-                <th className="text-left px-4 py-3 vf-text-m text-sm font-medium">Overdue</th>
-                <th className="text-left px-4 py-3 vf-text-m text-sm font-medium">Stage</th>
-                <th className="text-left px-4 py-3 vf-text-m text-sm font-medium">Last Reminder</th>
-                <th className="text-right px-4 py-3 vf-text-m text-sm font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => {
-                const stage = item.stage ?? getStage(item.days_overdue)
-                const cfg = stageConfig[stage]
-                return (
-                  <tr key={item.id} className="border-b vf-border last:border-b-0 hover:bg-black/5 transition-colors">
-                    <td className="px-4 py-3 vf-text-1 font-medium">{item.invoice_number}</td>
-                    <td className="px-4 py-3 vf-text-1">{item.customer_name}</td>
-                    <td className="px-4 py-3 vf-text-1 text-right font-medium">{item.amount_due.toLocaleString()} {item.currency}</td>
-                    <td className="px-4 py-3 vf-text-m">{new Date(item.due_date).toLocaleDateString()}</td>
-                    <td className="px-4 py-3 vf-text-1">{item.days_overdue} days</td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${cfg.color}`}>
-                        {cfg.label}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 vf-text-m">
-                      {item.last_reminder_sent ? new Date(item.last_reminder_sent).toLocaleDateString() : "Never"}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => sendReminder(item.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-                      >
-                        <Send className="w-3 h-3" />
-                        Remind
-                      </button>
-                    </td>
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {STAGES.map((s) => (
+              <div key={s.key} className="vf-bg-card vf-border rounded-lg p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${s.color}`}>
+                    {t(s.key)}
+                  </span>
+                  <Clock className="w-4 h-4 vf-text-m" />
+                </div>
+                <p className="text-2xl font-semibold vf-text-1">
+                  {items.filter((i) => stageOf(i.days_overdue).key === s.key).length}
+                </p>
+                <p className="text-sm vf-text-m">{t("invoices")}</p>
+              </div>
+            ))}
+          </div>
+
+          {items.length === 0 ? (
+            <div className="vf-bg-card vf-border rounded-lg p-12 text-center">
+              <CheckCircle className="w-12 h-12 mx-auto mb-4 vf-text-m" />
+              <p className="vf-text-1 font-medium">{t("none")}</p>
+            </div>
+          ) : (
+            <div className="vf-bg-card vf-border rounded-lg overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b vf-border">
+                    {(["col_invoice", "col_customer", "col_amount", "col_due", "col_overdue", "col_stage"] as const).map((k) => (
+                      <th key={k} className="text-left px-4 py-3 vf-text-m text-sm font-medium">{t(k)}</th>
+                    ))}
+                    <th className="px-4 py-3" />
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {items.map((item) => {
+                    const stage = stageOf(item.days_overdue)
+                    return (
+                      <tr key={item.invoice_id} className="border-b vf-border last:border-b-0">
+                        <td className="px-4 py-3 vf-text-1 font-medium">{item.invoice_number}</td>
+                        <td className="px-4 py-3 vf-text-1">{item.customer}</td>
+                        <td className="px-4 py-3 vf-text-1 font-medium">{Number(item.total_sek).toLocaleString()} SEK</td>
+                        <td className="px-4 py-3 vf-text-m">{item.due_date}</td>
+                        <td className="px-4 py-3 vf-text-1">{t("days", { count: item.days_overdue })}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${stage.color}`}>
+                            {t(stage.key)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => sendReminder(item.invoice_id)}
+                            disabled={sending === item.invoice_id}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50"
+                          >
+                            <Send className="w-3 h-3" />
+                            {t("remind")}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </div>
   )

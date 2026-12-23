@@ -325,6 +325,8 @@ async def book_appointment(
 async def list_appointments(
     staff_id: uuid.UUID | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
+    start_from: datetime | None = Query(default=None),
+    start_to: datetime | None = Query(default=None),
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
@@ -334,6 +336,10 @@ async def list_appointments(
         q = q.where(Appointment.staff_id == staff_id)
     if status_filter is not None:
         q = q.where(Appointment.status == status_filter)
+    if start_from is not None:
+        q = q.where(Appointment.start_time >= start_from)
+    if start_to is not None:
+        q = q.where(Appointment.start_time < start_to)
     q = q.order_by(Appointment.start_time.asc()).limit(500)
     rows = (await db.execute(q)).scalars().all()
     return list(rows)

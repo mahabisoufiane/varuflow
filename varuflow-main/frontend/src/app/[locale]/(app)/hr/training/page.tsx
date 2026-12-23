@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import { api } from "@/lib/api-client";
 import { GraduationCap, Plus, AlertTriangle, Check, X, Award, Clock } from "lucide-react";
 import styles from "./page.module.scss";
@@ -61,6 +62,7 @@ export default function TrainingPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [summaries, setSummaries] = useState<StaffSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<"records" | "alerts" | "summary" | "requirements" | "requests">("records");
   const [filterStaff, setFilterStaff] = useState("");
   const [filterCat, setFilterCat] = useState("");
@@ -81,16 +83,21 @@ export default function TrainingPage() {
     if (filterStaff) params.set("staff_id", filterStaff);
     if (filterCat) params.set("category", filterCat);
     if (filterStatus) params.set("status", filterStatus);
-    const [recs, als, sums, emps, reqs, treqs] = await Promise.all([
-      api.get<TrainingRecord[]>(`/api/hr/training${params.toString() ? "?" + params : ""}`).catch(() => []),
-      api.get<Alert[]>("/api/hr/training/alerts").catch(() => []),
-      api.get<StaffSummary[]>("/api/hr/training/summary").catch(() => []),
-      api.get<Staff[]>("/api/hr/employees").catch(() => []),
-      api.get<any[]>("/api/hr/training/requirements").catch(() => []),
-      api.get<any[]>("/api/hr/training/requests").catch(() => []),
-    ]);
-    setRecords(recs as TrainingRecord[]); setAlerts(als as Alert[]); setSummaries(sums as StaffSummary[]); setStaff(emps as Staff[]);
-    setRequirements(reqs as any[]); setTrainingRequests(treqs as any[]);
+    try {
+      const [recs, als, sums, emps, reqs, treqs] = await Promise.all([
+        api.get<TrainingRecord[]>(`/api/hr/training${params.toString() ? "?" + params : ""}`),
+        api.get<Alert[]>("/api/hr/training/alerts"),
+        api.get<StaffSummary[]>("/api/hr/training/summary"),
+        api.get<Staff[]>("/api/hr/employees"),
+        api.get<any[]>("/api/hr/training/requirements"),
+        api.get<any[]>("/api/hr/training/requests"),
+      ]);
+      setRecords(recs as TrainingRecord[]); setAlerts(als as Alert[]); setSummaries(sums as StaffSummary[]); setStaff(emps as Staff[]);
+      setRequirements(reqs as any[]); setTrainingRequests(treqs as any[]);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
     setLoading(false);
   }
 
@@ -125,14 +132,17 @@ export default function TrainingPage() {
   }
 
   async function deleteRecord(id: string) {
-    await api.delete(`/api/hr/training/${id}`).catch(() => {});
-    setRecords(prev => prev.filter(r => r.id !== id));
-    load();
-    toast.success("Record deleted");
+    try {
+      await api.delete(`/api/hr/training/${id}`);
+      setRecords(prev => prev.filter(r => r.id !== id));
+      load();
+      toast.success("Record deleted");
+    } catch { toast.error("Failed to delete"); }
   }
 
   const staffMap = Object.fromEntries(staff.map(s => [s.id, s.name]));
 
+  if (failed) return <LoadError onRetry={load} />;
   if (loading) return <div className="animate-pulse space-y-4">{[1,2,3].map(i => <div key={i} className="h-16 rounded-xl bg-gray-100" />)}</div>;
 
   return (

@@ -150,7 +150,8 @@ async def list_employees(
                 "id": str(s.id),
                 "name": s.name,
                 "email": getattr(s, "email", None),
-                "profile": _row(p) if p else None,
+                # Salary and contract details are for managers; colleagues get the names.
+                "profile": _row(p) if p and member.role in (OrgRole.OWNER, OrgRole.ADMIN) else None,
             })
         return result
     except HTTPException:

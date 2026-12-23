@@ -19,6 +19,7 @@ from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
 from app.features.auth.models import AuthUser
 from app.features.auth.organization import OrgPlan, OrgRole, OrganizationMember, Organization
+from app.services.second_factor import SecondFactorUnavailable, supabase_has_verified_factor
 from app.services.mfa_enforcement import (
     MFA_MEMBER_THRESHOLD,
     is_mfa_required_for_owner,
@@ -63,11 +64,18 @@ async def security_status(
     user_id = current_user.get("user_id")
     auth_user = await db.get(AuthUser, user_id) if user_id else None
 
+    enabled = bool(auth_user and auth_user.totp_enabled)
+    if not enabled and user_id:
+        try:
+            enabled = await supabase_has_verified_factor(user_id)
+        except SecondFactorUnavailable:
+            raise HTTPException(status_code=502, detail="The sign-in service did not answer. Please try again.")
+
     return SecurityStatus(
         role=member.role,
         plan=org.plan if org else OrgPlan.FREE,
         member_count=member_count,
-        mfa_enabled=bool(auth_user and auth_user.totp_enabled),
+        mfa_enabled=enabled,
         mfa_required=mfa_required,
         mfa_enforced_at=(auth_user.totp_enforced_at if auth_user else None),
         member_threshold=MFA_MEMBER_THRESHOLD,

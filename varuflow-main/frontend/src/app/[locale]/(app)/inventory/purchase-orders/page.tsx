@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useIntlLocale } from "@/hooks/useIntlLocale";
+import { formatDay } from "@/lib/intl-format";
 import { FileText, Plus } from "lucide-react";
 import styles from "./page.module.scss";
 import ContentPanel from "@/components/console/ContentPanel";
@@ -28,6 +31,10 @@ const STATUS_MODULE: Record<string, keyof typeof styles> = {
 };
 
 export default function PurchaseOrdersPage() {
+  const t = useTranslations();
+  const tag = useIntlLocale();
+  const money = (v: string) => Number(v).toLocaleString(tag, { minimumFractionDigits: 2 });
+  const statusLabel = (s: string) => (STATUS_MODULE[s] ? t(`app.purchaseOrders.status.${s}`) : s);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PurchaseOrder | null>(null);
@@ -53,19 +60,19 @@ export default function PurchaseOrdersPage() {
   }
 
   function downloadPDF(id: string) {
-    window.open(api.downloadUrl(`/api/inventory/purchase-orders/${id}/pdf`), "_blank");
+    api.downloadBlob(`/api/inventory/purchase-orders/${id}/pdf`, "purchase-order.pdf").catch(() => {});
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--vf-text-primary)]">Purchase Orders</h1>
-          <p className="text-sm text-muted-foreground">{orders.length} orders</p>
+          <h1 className="text-2xl font-bold text-[var(--vf-text-primary)]">{t("console.tree.purchaseOrders")}</h1>
+          <p className="text-sm text-muted-foreground">{t("app.purchaseOrders.count", { count: orders.length })}</p>
         </div>
         <Button asChild size="sm" className="bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white">
           <Link href="/inventory/purchase-orders/new">
-            <Plus className="mr-1.5 h-3.5 w-3.5" />New order
+            <Plus className="mr-1.5 h-3.5 w-3.5" />{t("app.purchaseOrders.newOrder")}
           </Link>
         </Button>
       </div>
@@ -75,43 +82,43 @@ export default function PurchaseOrdersPage() {
       {!loading && orders.length === 0 ? (
         <div className="rounded-xl border bg-white px-6 py-12 text-center">
           <FileText className="mx-auto h-10 w-10 text-gray-300" />
-          <h3 className="mt-3 font-medium text-gray-900">No purchase orders yet</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Create a PO to restock from a supplier.</p>
+          <h3 className="mt-3 font-medium text-gray-900">{t("app.purchaseOrders.empty")}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">{t("app.purchaseOrders.emptyText")}</p>
           <Button asChild size="sm" className="mt-4 bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white">
-            <Link href="/inventory/purchase-orders/new"><Plus className="mr-1.5 h-3.5 w-3.5" />New order</Link>
+            <Link href="/inventory/purchase-orders/new"><Plus className="mr-1.5 h-3.5 w-3.5" />{t("app.purchaseOrders.newOrder")}</Link>
           </Button>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-white">
           <ContentPanel<PurchaseOrder>
             hideHeader
-            title="Purchase Orders"
+            title={t("console.tree.purchaseOrders")}
             rows={orders}
             loading={loading}
             getRowId={(po) => po.id}
             columns={[
-              { key: "id", header: "PO #", render: (po) => <span className="font-mono text-xs">{po.id.slice(0, 8).toUpperCase()}</span> },
-              { key: "supplier", header: "Supplier", render: (po) => <span className="font-medium text-foreground">{po.supplier.name}</span> },
-              { key: "status", header: "Status", render: (po) => <span className={styles[STATUS_MODULE[po.status] ?? "statusDraft"]}>{po.status}</span> },
-              { key: "total", header: "Total (SEK)", className: "text-right", render: (po) => <span className="font-mono">{Number(po.total).toLocaleString("sv-SE", { minimumFractionDigits: 2 })}</span> },
-              { key: "created_at", header: "Date", render: (po) => new Date(po.created_at).toLocaleDateString("sv-SE") },
+              { key: "id", header: t("app.purchaseOrders.number"), render: (po) => <span className="font-mono text-xs">{po.id.slice(0, 8).toUpperCase()}</span> },
+              { key: "supplier", header: t("app.common.supplier"), render: (po) => <span className="font-medium text-foreground">{po.supplier.name}</span> },
+              { key: "status", header: t("app.common.status"), render: (po) => <span className={styles[STATUS_MODULE[po.status] ?? "statusDraft"]}>{statusLabel(po.status)}</span> },
+              { key: "total", header: t("app.purchaseOrders.totalSek"), className: "text-right", render: (po) => <span className="font-mono">{money(po.total)}</span> },
+              { key: "created_at", header: t("app.common.date"), render: (po) => formatDay(po.created_at, tag) },
             ]}
             selected={selected}
             onSelect={setSelected}
-            detailTitle={(po) => `PO ${po.id.slice(0, 8).toUpperCase()}`}
+            detailTitle={(po) => t("app.purchaseOrders.detailTitle", { number: po.id.slice(0, 8).toUpperCase() })}
             detailDescription={(po) => po.supplier.name}
             renderDetail={(po) => (
               <div className="space-y-4">
                 <dl className="divide-y">
                   <div className="grid grid-cols-3 gap-2 py-2.5">
-                    <dt className="text-xs font-medium text-muted-foreground">Status</dt>
-                    <dd className="col-span-2"><span className={styles[STATUS_MODULE[po.status] ?? "statusDraft"]}>{po.status}</span></dd>
+                    <dt className="text-xs font-medium text-muted-foreground">{t("app.common.status")}</dt>
+                    <dd className="col-span-2"><span className={styles[STATUS_MODULE[po.status] ?? "statusDraft"]}>{statusLabel(po.status)}</span></dd>
                   </div>
                   {([
-                    ["Supplier", po.supplier.name],
-                    ["Total", `${Number(po.total).toLocaleString("sv-SE", { minimumFractionDigits: 2 })} SEK`],
-                    ["Line items", String(po.items.length)],
-                    ["Created", new Date(po.created_at).toLocaleDateString("sv-SE")],
+                    [t("app.common.supplier"), po.supplier.name],
+                    [t("app.common.total"), `${money(po.total)} SEK`],
+                    [t("app.common.lineItems"), String(po.items.length)],
+                    [t("app.purchaseOrders.created"), formatDay(po.created_at, tag)],
                   ] as [string, string][]).map(([label, val]) => (
                     <div key={label} className="grid grid-cols-3 gap-2 py-2.5">
                       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
@@ -123,7 +130,7 @@ export default function PurchaseOrdersPage() {
                   <Button variant="ghost" size="sm" onClick={() => downloadPDF(po.id)}>PDF</Button>
                   {po.status !== "RECEIVED" && (
                     <Button variant="outline" size="sm" disabled={updating === po.id} onClick={() => { setSelected(null); advanceStatus(po); }}>
-                      {po.status === "DRAFT" ? "Mark Sent" : "Mark Received"}
+                      {po.status === "DRAFT" ? t("app.purchaseOrders.markSent") : t("app.purchaseOrders.markReceived")}
                     </Button>
                   )}
                 </div>

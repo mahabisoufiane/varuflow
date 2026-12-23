@@ -126,6 +126,20 @@ async def fortnox_connect(
     ctx: tuple = Depends(get_current_member),
     db:  AsyncSession = Depends(get_db),
 ):
+    """Redirect to Fortnox. For API clients: a browser link carries no login, see below."""
+    return RedirectResponse(await _fortnox_authorize_url(ctx, db))
+
+
+@router.post("/fortnox/connect")
+async def fortnox_connect_url(
+    ctx: tuple = Depends(get_current_member),
+    db:  AsyncSession = Depends(get_db),
+):
+    """The address where the owner allows access. The web app asks for it with its login, then goes there."""
+    return {"url": await _fortnox_authorize_url(ctx, db)}
+
+
+async def _fortnox_authorize_url(ctx: tuple, db: AsyncSession) -> str:
     """Start Fortnox OAuth2 flow.
 
     Generates a cryptographically random nonce and stores it in the DB.
@@ -158,7 +172,7 @@ async def fortnox_connect(
         "access_type":   "offline",
         "response_type": "code",
     }
-    return RedirectResponse(f"{FORTNOX_AUTH_URL}?{urlencode(params)}")
+    return f"{FORTNOX_AUTH_URL}?{urlencode(params)}"
 
 
 # ── Callback (OAuth2 token exchange) ──────────────────────────────────────────
@@ -411,7 +425,7 @@ async def sync_invoices_to_fortnox(
                         "CustomerName": inv.customer.company_name,
                         "CustomerNumber": str(inv.customer.id)[:10],
                         "InvoiceRows": rows,
-                        "Currency": "SEK",
+                        "Currency": inv.currency,
                         "YourReference": inv.invoice_number,
                     }
                 }
@@ -597,6 +611,33 @@ class ChatMessage(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
+
+
+class AiContextOut(BaseModel):
+    low_stock_count: int
+    top_low_stock_names: list[str]
+    revenue_30d_sek: float
+    overdue_count: int
+    month_delta_pct: float | None
+
+
+@router.get("/ai/context", response_model=AiContextOut)
+async def ai_context(
+    ctx: tuple = Depends(get_current_member),
+    db: AsyncSession = Depends(get_db),
+    _plan: None = Depends(require_plan(OrgPlan.PRO)),
+):
+    """Live business numbers for the shortcut chips in the AI chat panel."""
+    from app.services.ai_context import build_ai_context
+
+    snap = await build_ai_context(db, org_id=_org_id(ctx))
+    return AiContextOut(
+        low_stock_count=snap.low_stock_total,
+        top_low_stock_names=[item.name for item in snap.low_stock],
+        revenue_30d_sek=snap.revenue_30d_sek,
+        overdue_count=snap.overdue_total,
+        month_delta_pct=snap.month_delta_pct,
+    )
 
 
 @router.post("/ai/chat", response_model=ChatResponse)

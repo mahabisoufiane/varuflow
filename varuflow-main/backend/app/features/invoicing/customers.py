@@ -9,11 +9,13 @@ from fastapi import (
     Query,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
+from app.middleware.plan_check import enforce_limit, get_limit_key
+from app.services.plan_limits import RESOURCE_CUSTOMERS
 from .models import (
     Customer,
 )
@@ -70,6 +72,10 @@ async def create_customer(
 ):
     org_id = _org(ctx)
     try:
+        count = await db.scalar(
+            select(func.count()).select_from(Customer).where(Customer.org_id == org_id, Customer.is_active.is_(True))
+        )
+        enforce_limit(await get_limit_key(ctx[1], db), RESOURCE_CUSTOMERS, count or 0)
         customer = Customer(
             org_id=org_id,
             company_name=body.company_name,
@@ -77,6 +83,7 @@ async def create_customer(
             vat_number=body.vat_number,
             email=body.email,
             phone=body.phone,
+            whatsapp_number=body.whatsapp_number,
             address=body.address,
             payment_terms_days=body.payment_terms_days,
         )

@@ -152,7 +152,14 @@ export function ContentPanel<T>({
                     key={id}
                     data-state={selectedId === id ? "selected" : undefined}
                     onClick={selectable ? () => onSelect!(row) : undefined}
-                    className={cn(selectable && "cursor-pointer")}
+                    tabIndex={selectable ? 0 : undefined}
+                    onKeyDown={selectable ? (e) => {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        onSelect!(row);
+                      }
+                    } : undefined}
+                    className={cn(selectable && "cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--vf-brand-primary)]")}
                   >
                     {columns.map((c) => (
                       <TableCell key={c.key} className={cn(dense && "px-3 py-2", c.className)}>

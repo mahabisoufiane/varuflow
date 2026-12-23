@@ -1,31 +1,31 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { useTranslations } from "next-intl"
 import { api } from "@/lib/api-client"
-import { FileText, Plus, ArrowLeft } from "lucide-react"
+import LoadError from "@/components/app/LoadError"
+import { FileText, ArrowLeft } from "lucide-react"
 import styles from "./page.module.scss"
 
-const STATUS_MODULE: Record<string, keyof typeof styles> = { issued: "statusIssued", draft: "statusDraft", voided: "statusVoided" }
-import { toast } from "sonner"
+const STATUS_MODULE: Record<string, keyof typeof styles> = { ISSUED: "statusIssued", DRAFT: "statusDraft", VOIDED: "statusVoided" }
 
 interface CreditNote {
   id: string
-  credit_note_number: string
-  original_invoice_id: string
-  original_invoice_number: string
-  customer_name: string
-  amount: number
+  number: string | null
+  invoice_id: string | null
+  customer_id: string
+  total: string
   currency: string
-  reason: string
+  reason: string | null
   created_at: string
-  status: string
+  status: "DRAFT" | "ISSUED" | "VOIDED"
 }
 
 export default function CreditNotesPage() {
-  const t = useTranslations()
   const [creditNotes, setCreditNotes] = useState<CreditNote[]>([])
+  const [customers, setCustomers] = useState<Record<string, string>>({})
+  const [invoices, setInvoices] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     fetchCreditNotes()
@@ -34,10 +34,18 @@ export default function CreditNotesPage() {
   async function fetchCreditNotes() {
     try {
       setLoading(true)
-      const data = await api.get("/api/invoices/credit-notes")
-      setCreditNotes(data)
-    } catch (error) {
-      toast.error("Failed to load credit notes. Please try again.")
+      // Credit notes carry ids only; the names come from the two other lists.
+      const [notes, customerList, invoiceList] = await Promise.all([
+        api.get<CreditNote[]>("/api/credit-notes"),
+        api.get<{ id: string; company_name: string }[]>("/api/invoicing/customers?limit=500"),
+        api.get<{ id: string; invoice_number: string }[]>("/api/invoicing/invoices?limit=500"),
+      ])
+      setCreditNotes(notes)
+      setCustomers(Object.fromEntries(customerList.map((c) => [c.id, c.company_name])))
+      setInvoices(Object.fromEntries(invoiceList.map((i) => [i.id, i.invoice_number])))
+      setFailed(false)
+    } catch {
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -50,16 +58,14 @@ export default function CreditNotesPage() {
           <h1 className="text-2xl font-semibold vf-text-1">Credit Notes</h1>
           <p className="vf-text-m mt-1">Manage credit notes linked to invoices</p>
         </div>
-        <button className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors">
-          <Plus className="w-4 h-4" />
-          New Credit Note
-        </button>
       </div>
 
       {loading ? (
         <div className="vf-bg-card vf-border rounded-lg p-8 text-center vf-text-m">
           Loading...
         </div>
+      ) : failed ? (
+        <LoadError onRetry={fetchCreditNotes} />
       ) : creditNotes.length === 0 ? (
         <div className="vf-bg-card vf-border rounded-lg p-12 text-center">
           <FileText className="w-12 h-12 mx-auto mb-4 vf-text-m" />
@@ -83,15 +89,15 @@ export default function CreditNotesPage() {
             <tbody>
               {creditNotes.map((cn) => (
                 <tr key={cn.id} className="border-b vf-border last:border-b-0 hover:bg-black/5 transition-colors">
-                  <td className="px-4 py-3 vf-text-1 font-medium">{cn.credit_note_number}</td>
+                  <td className="px-4 py-3 vf-text-1 font-medium">{cn.number ?? "—"}</td>
                   <td className="px-4 py-3 vf-text-m flex items-center gap-1">
                     <ArrowLeft className="w-3 h-3" />
-                    {cn.original_invoice_number}
+                    {cn.invoice_id ? invoices[cn.invoice_id] ?? "—" : "—"}
                   </td>
-                  <td className="px-4 py-3 vf-text-1">{cn.customer_name}</td>
-                  <td className="px-4 py-3 vf-text-m">{cn.reason}</td>
+                  <td className="px-4 py-3 vf-text-1">{customers[cn.customer_id] ?? "—"}</td>
+                  <td className="px-4 py-3 vf-text-m">{cn.reason ?? "—"}</td>
                   <td className="px-4 py-3 vf-text-1 text-right font-medium">
-                    {cn.amount.toLocaleString()} {cn.currency}
+                    {Number(cn.total).toLocaleString()} {cn.currency}
                   </td>
                   <td className="px-4 py-3">
                     <span className={styles[STATUS_MODULE[cn.status] ?? "statusVoided"]}>

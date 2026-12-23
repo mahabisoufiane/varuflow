@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { api } from "@/lib/api-client";
 import { AlertTriangle, Lightbulb, Zap, BarChart3, Check, X, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
@@ -41,14 +42,15 @@ const PRIORITY_BADGE: Record<string, string> = {
   LOW:      "bg-white/10 text-slate-400 border-white/10",
 };
 
-const MODULE_LABELS: Record<number, string> = {
-  1: "Inventory",
-  2: "Pricing",
-  3: "Workflow",
-  5: "Customers",
+const MODULE_KEYS: Record<number, string> = {
+  1: "app.aiCards.module.inventory",
+  2: "app.aiCards.module.pricing",
+  3: "app.aiCards.module.workflow",
+  5: "app.aiCards.module.customers",
 };
 
 export default function AiActionCards() {
+  const t = useTranslations();
   const [data, setData] = useState<CardsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -68,7 +70,7 @@ export default function AiActionCards() {
   async function handleApprove(card: ActionCard) {
     if (!card.auto_execute_action) {
       setDismissed((s) => new Set(s).add(card.id));
-      toast.success("Action approved — complete it manually");
+      toast.success(t("app.aiCards.approvedManual"));
       return;
     }
 
@@ -119,7 +121,7 @@ export default function AiActionCards() {
           className="flex items-center gap-2 text-[13px] font-semibold text-slate-300 hover:vf-text-1 transition-colors"
         >
           <Zap className="h-4 w-4 text-indigo-400" />
-          AI Insights
+          {t("app.dashboard.aiInsights")}
           {criticalCount > 0 && (
             <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
               {criticalCount}
@@ -133,7 +135,7 @@ export default function AiActionCards() {
           onClick={load}
           className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-300 transition-colors"
         >
-          <RefreshCw className="h-3 w-3" />Refresh
+          <RefreshCw className="h-3 w-3" />{t("app.aiCards.refresh")}
         </button>
       </div>
 
@@ -163,17 +165,17 @@ export default function AiActionCards() {
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-bold", PRIORITY_BADGE[card.priority])}>
-                          {card.priority}
+                          {t(`app.aiCards.priority.${card.priority}`)}
                         </span>
                         <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-medium", style.badge)}>
-                          {MODULE_LABELS[card.module] ?? `Module ${card.module}`}
+                          {MODULE_KEYS[card.module] ? t(MODULE_KEYS[card.module]) : t("app.aiCards.module.other", { n: card.module })}
                         </span>
                       </div>
                       <p className="text-[13px] font-semibold vf-text-1 leading-snug">{card.title}</p>
                       <p className="text-xs text-slate-500 leading-relaxed">{card.insight}</p>
                       <div className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 mt-1">
                         <p className="text-xs font-medium text-slate-300">
-                          <span className="text-slate-600 uppercase tracking-wide text-[10px] mr-1.5">Action</span>
+                          <span className="text-slate-600 uppercase tracking-wide text-[10px] mr-1.5">{t("app.aiCards.action")}</span>
                           {card.action}
                         </p>
                         <p className="text-[11px] text-slate-600 mt-0.5">{card.impact_estimate}</p>
@@ -189,13 +191,13 @@ export default function AiActionCards() {
                       className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors"
                     >
                       <Check className="h-3 w-3" />
-                      {isExecuting ? "Running…" : card.requires_approval ? "Approve" : "Execute"}
+                      {isExecuting ? t("app.aiCards.running") : card.requires_approval ? t("app.aiCards.approve") : t("app.aiCards.execute")}
                     </button>
                     <button
                       onClick={() => setDismissed((s) => new Set(s).add(card.id))}
                       className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-slate-500 hover:bg-white/[0.08] hover:text-slate-300 transition-colors"
                     >
-                      <X className="h-3 w-3" />Dismiss
+                      <X className="h-3 w-3" />{t("app.aiCards.dismiss")}
                     </button>
                   </div>
                 </div>

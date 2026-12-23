@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from .models import (
+    Customer,
     Invoice,
     InvoiceStatus,
     Payment,
@@ -28,6 +29,10 @@ from .schemas import (
     PaymentCreate,
     PaymentOut,
 )
+
+from app.services.invoice_balance import amount_due, invoice_due, settled_by_invoice
+
+from app.services.stripe_events import close_payment_link
 
 from ._shared import (
     _org,
@@ -63,7 +68,8 @@ async def list_payments(
     items = result.scalars().all()
     total_pages = max(1, -(-total // limit))
     return {
-        "items": items,
+        "items": [PaymentOut.model_validate(p) for p in items],
+        "due": await invoice_due(db, inv),  # after payments, credit notes and a deposit
         "page": page,
         "limit": limit,
         "total": total,
@@ -120,20 +126,13 @@ async def record_payment(
 
     # Check existing payments BEFORE inserting the new one so we can reject
     # over-payments that would drive the outstanding balance negative.
-    existing_paid_result = await db.scalar(
-        select(func.coalesce(func.sum(Payment.amount), 0)).where(
-            Payment.invoice_id == invoice_id
-        )
-    )
-    existing_paid = Decimal(str(existing_paid_result or 0))
-    new_total = existing_paid + body.amount
-    if new_total > inv.total_sek:
-        remaining = inv.total_sek - existing_paid
+    due = await invoice_due(db, inv)
+    if body.amount > due:
         raise HTTPException(
             status_code=422,
             detail=(
                 f"Payment exceeds invoice balance "
-                f"({remaining} SEK remaining). "
+                f"({max(due, Decimal('0'))} {inv.currency} remaining). "
                 "Record a credit note instead."
             ),
         )
@@ -141,13 +140,16 @@ async def record_payment(
     payment = Payment(
         org_id=org_id,
         invoice_id=invoice_id,
+        currency=inv.currency,
+        exchange_rate=inv.exchange_rate,
         **body.model_dump(),
     )
     db.add(payment)
 
     # Auto-mark PAID if payment covers full amount
-    if new_total >= inv.total_sek:
+    if body.amount >= due:
         inv.status = InvoiceStatus.PAID
+    close_payment_link(inv)
 
     await db.commit()
     await db.refresh(payment)
@@ -181,19 +183,8 @@ async def aging_report(
     )
     invoices = result.scalars().all()
 
-    # Sum payments per invoice in a single grouped query so the aging bucket
-    # reflects the true outstanding balance (gross − paid) rather than the
-    # invoice gross. Partially-paid invoices were previously inflating totals.
-    paid_by_invoice: dict[uuid.UUID, Decimal] = {}
-    if invoices:
-        inv_ids = [inv.id for inv in invoices]
-        pay_rows = await db.execute(
-            select(Payment.invoice_id, func.coalesce(func.sum(Payment.amount), 0))
-            .where(Payment.invoice_id.in_(inv_ids))
-            .group_by(Payment.invoice_id)
-        )
-        for inv_id, total in pay_rows.all():
-            paid_by_invoice[inv_id] = Decimal(str(total or 0))
+    # What is owed after payments, credit notes and deposits, in two grouped queries.
+    settled = await settled_by_invoice(db, [inv.id for inv in invoices])
 
     buckets: dict[str, list[AgingBucket]] = {
         "current": [],
@@ -205,8 +196,7 @@ async def aging_report(
     total_outstanding = Decimal("0.00")
 
     for inv in invoices:
-        paid = paid_by_invoice.get(inv.id, Decimal("0"))
-        outstanding = inv.total_sek - paid
+        outstanding = amount_due(inv, *settled[inv.id])
         # Skip fully-paid invoices that haven't been marked PAID yet (edge
         # case — should be rare now that record_payment auto-marks PAID).
         if outstanding <= 0:
@@ -239,6 +229,48 @@ async def aging_report(
 # ── Invoice Installment Plans ───────────────────────────────────────────────
 
 
+@router.get("/installments")
+async def list_installment_plans(
+    ctx: tuple = Depends(get_current_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """One row per invoice that has an installment plan (cancelled parts left out)."""
+    from app.features.invoicing.invoice_installment import InvoiceInstallment
+
+    org_id = _org(ctx)
+    rows = (await db.execute(
+        select(InvoiceInstallment, Invoice.invoice_number, Customer.company_name)
+        .join(Invoice, Invoice.id == InvoiceInstallment.invoice_id)
+        .join(Customer, Customer.id == Invoice.customer_id)
+        .where(
+            InvoiceInstallment.org_id == org_id,
+            Invoice.org_id == org_id,
+            InvoiceInstallment.status != "cancelled",
+        )
+        .order_by(InvoiceInstallment.due_date, InvoiceInstallment.sequence)
+    )).all()
+
+    plans: dict[uuid.UUID, dict] = {}
+    for part, number, customer in rows:
+        plan = plans.setdefault(part.invoice_id, {
+            "invoice_id": str(part.invoice_id), "invoice_number": number,
+            "customer_name": customer, "total_sek": Decimal("0"), "paid_sek": Decimal("0"),
+            "installment_count": 0, "paid_count": 0, "next_due_date": None,
+        })
+        plan["total_sek"] += part.amount_sek
+        plan["paid_sek"] += part.paid_amount_sek or Decimal("0")
+        plan["installment_count"] += 1
+        if part.status == "paid":
+            plan["paid_count"] += 1
+        elif plan["next_due_date"] is None:
+            plan["next_due_date"] = part.due_date
+    today = date.today()
+    for plan in plans.values():
+        due = plan["next_due_date"]
+        plan["status"] = "completed" if due is None else "overdue" if due < today else "active"
+    return list(plans.values())
+
+
 @router.post("/invoices/{invoice_id}/installments", status_code=status.HTTP_201_CREATED)
 async def create_installment_plan(
     invoice_id: uuid.UUID,
@@ -253,7 +285,7 @@ async def create_installment_plan(
     from app.services.invoice_installment import build_plan
 
     org_id = _org(ctx)
-    user_id = ctx[0]
+    user_id = ctx[1].user_id
 
     try:
         result = await db.execute(
@@ -315,7 +347,7 @@ async def record_installment_payment(
     from app.services.invoice_installment import apply_payment
 
     org_id = _org(ctx)
-    user_id = ctx[0]
+    user_id = ctx[1].user_id
 
     try:
         result = await db.execute(
@@ -366,7 +398,7 @@ async def cancel_installment_plan(
     from app.features.invoicing.invoice_installment import InvoiceInstallment
 
     org_id = _org(ctx)
-    user_id = ctx[0]
+    user_id = ctx[1].user_id
 
     try:
         result = await db.execute(
