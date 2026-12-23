@@ -3,7 +3,7 @@ import type { Module } from "./types";
 export const invoicing: Module = {
   slug: "invoicing",
   gate: "invoicing",
-  name: { sv: "Fakturering enligt svenska regler", en: "SE-compliant invoicing" },
+  name: { sv: "Fakturering enligt svenska regler", en: "Swedish-standard invoicing" },
   description: {
     sv: "Fakturor med svensk moms, OCR-nummer och e-faktura (Peppol) — klart att skicka på sekunder.",
     en: "Invoices with Swedish VAT, OCR numbers and Peppol e-invoicing — ready to send in seconds.",

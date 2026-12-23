@@ -13,7 +13,7 @@ const Tick = () => <svg className="ui-tick" viewBox="0 0 20 20"><circle cx="10" 
 type Say = (sv: string, en: string) => string;
 const SCREENS: Record<string, (t: Say, money: (ore: number) => string) => ReactNode> = {
   inventory: (t) => <>
-    <header><b>{t("Lager Stockholm", "Warehouse Stockholm")}</b><span>{t("3 av 312 artiklar", "3 of 312 items")}</span></header>
+    <header><b>{t("Lager Stockholm", "Stockholm warehouse")}</b><span>{t("3 av 312 artiklar", "3 of 312 items")}</span></header>
     {([[t("Kaffe 500 g", "Coffee 500 g"), "24", 42, false], [t("Pappmugg 100-pack", "Paper cups 100-pack"), "180", 84, false], [t("Bryggfilter", "Coffee filters"), "6", 9, true]] as const).map(([name, count, part, low], i) => (
       <div className="ui-row s-row" key={name} style={at(0.1 + i * 0.12)}><span>{name}<i className="ui-bar"><i className="s-grow" style={at(0.5 + i * 0.12, { width: `${part}%`, background: low ? "#e23a12" : "#3a45f5" })} /></i></span><b className={low ? "ui-low" : undefined}>{count}</b></div>
     ))}
@@ -35,7 +35,7 @@ const SCREENS: Record<string, (t: Say, money: (ore: number) => string) => ReactN
   pos: (t, money) => <>
     <header><b>{t("Kassa", "Till")}</b><span>{t("2 varor", "2 items")}</span></header>
     {SAMPLE.lines.map((l, i) => <div className="ui-line s-row" key={l.vat} style={at(0.1 + i * 0.35)}><span>{l.item[t("sv", "en") as "sv" | "en"]}</span><span>{money(l.price)}</span></div>)}
-    <div className="ui-line ui-total s-row" style={at(0.8)}><b>{t("Summa", "Sum")}</b><b>{money(SAMPLE.lines.reduce((a, l) => a + l.price, 0))}</b></div>
+    <div className="ui-line ui-total s-row" style={at(0.8)}><b>{t("Summa", "Total")}</b><b>{money(SAMPLE.lines.reduce((a, l) => a + l.price, 0))}</b></div>
     <div className="ui-ways"><span className="on">Swish</span><span>{t("Kort", "Card")}</span><span>{t("Kontant", "Cash")}</span></div>
     <div className="ui-done s-pop" style={at(1.3)}><Tick />{t("Betald, lagret uppdaterat", "Paid, stock updated")}</div>
   </>,

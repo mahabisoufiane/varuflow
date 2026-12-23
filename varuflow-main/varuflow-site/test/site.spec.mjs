@@ -40,10 +40,11 @@ const name = process.env.BROWSER ?? "chromium";
           }
         }
         const sideways = [...document.querySelectorAll(".scroll")].filter((e) => e.scrollWidth > e.clientWidth && innerWidth < 641).length;
-        return { sideways, small, broken_words, login: [...document.querySelectorAll('header a[href$="/auth/login"]')].filter(seen).length, title1: parseFloat(getComputedStyle(document.querySelector("h1")).fontSize), h1: document.querySelectorAll("h1").length, wide: document.documentElement.scrollWidth - innerWidth, broken: missing, lang: document.documentElement.lang, title: document.title };
+        return { sideways, small, broken_words, login: [...document.querySelectorAll('header a[href$="/auth/login"]')].filter(seen).length, menuLogin: document.querySelectorAll('dialog.menu a[href$="/auth/login"]').length, title1: parseFloat(getComputedStyle(document.querySelector("h1")).fontSize), h1: document.querySelectorAll("h1").length, wide: document.documentElement.scrollWidth - innerWidth, broken: missing, lang: document.documentElement.lang, title: document.title };
       });
       assert.deepEqual([s.h1, s.broken, s.lang], [1, [], l], l + p); assert(s.wide <= 0, `${l}${p} sticks out ${s.wide}px at ${width}`); assert(s.title.length > 3);
-      assert.equal(s.login, 1, `${l}${p} has no way to log in at ${width}`); assert.deepEqual([s.small, s.broken_words, s.sideways], [[], [], 0], `${l}${p} at ${width}`);
+      // On a narrow phone the bar has room for the language or for "Log in", and "Log in" is then in the menu.
+      assert.equal(s.login, width < 480 ? 0 : 1, `${l}${p} log in, in the bar at ${width}`); assert.equal(s.menuLogin, 1, `${l}${p} has no way to log in at ${width}`); assert.deepEqual([s.small, s.broken_words, s.sideways], [[], [], 0], `${l}${p} at ${width}`);
       // The headline is the same size in both languages.
       const key = width + p; if (l === "sv") sizes.set(key, s.title1); else assert.equal(s.title1, sizes.get(key), `headline size differs between languages on ${p} at ${width}`);
     }
@@ -172,6 +173,7 @@ const name = process.env.BROWSER ?? "chromium";
     assert.match(await page.locator("[data-plan=professional] .plan-price").textContent(), /€149/); await page.click(".switch button:nth-child(2)"); assert.match(await page.locator("[data-plan=professional] .plan-price").textContent(), /€119/);
     assert.match(await page.locator("[data-plan=professional] a").getAttribute("href"), /\/en\/auth\/signup\?plan=professional$/);
     // The other language of the same page.
+    assert.equal(await page.locator(".top :is(.top-other, .top-languages a:not([aria-current])):visible").count(), 1, "the other language is not in the bar");
     await page.click(".top .menu-button"); assert.match(await page.locator("dialog.menu .languages a").first().getAttribute("href"), /\/sv\/pricing$/);
     await page.context().close();
     // On a phone the menu leads to the other pages, and logging in and signing up are in it.

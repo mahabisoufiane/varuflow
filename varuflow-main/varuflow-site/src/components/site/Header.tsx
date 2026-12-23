@@ -7,6 +7,8 @@ import { routing } from "@/i18n/routing";
 import { asLocale, loginUrl, signupUrl } from "@/lib/links";
 import { Mark } from "./Mark";
 
+const NAMES: Record<string, string> = { sv: "SV, Svenska", en: "EN, English" };
+
 interface Entry { href: string; name: string }
 
 /** The bar at the top, and the menu: one full page with everything on the site, the same on phone and desktop. */
@@ -41,6 +43,9 @@ export function Header({ modules, solutions }: { modules: Entry[]; solutions: En
         </div>
         <a className="top-login" href={loginUrl(locale)}>{t("login")}</a>
         <div className="top-languages">{languages}</div>
+        {routing.locales.filter((l) => l !== locale).map((l) => (
+          <Link key={l} href={path} locale={l} hrefLang={l} lang={l} className="top-other" aria-label={NAMES[l]}>{l.toUpperCase()}</Link>
+        ))}
         <a className="button go small top-start" href={signupUrl(locale)}>{t("cta")}</a>
         <button type="button" className="menu-button" aria-haspopup="dialog" aria-expanded={open} onClick={show}>{t("menu")}</button>
       </header>

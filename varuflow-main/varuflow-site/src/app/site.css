@@ -52,10 +52,14 @@ body { margin: 0; background: var(--color-paper); color: var(--color-ink); font:
 .top-links a, .top-login { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: inherit; font-weight: 700; white-space: nowrap; text-decoration: none; }
 .top-links { gap: clamp(16px, 1.8vw, 28px); }
 .top-links a:hover, .top-login:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
-@media (min-width: 600px) { .top .top-start { display: inline-flex; } }
+@media (min-width: 760px) { .top .top-start { display: inline-flex; } }
 @media (min-width: 1000px) { .top-links { display: flex; } }
-@media (min-width: 1120px) { .top-languages { display: block; } }
-.menu-button { min-width: 44px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--color-ice); color: inherit; font: 700 1.0625rem/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.top-other { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 999px; background: var(--color-ice); color: var(--color-navy); font-weight: 700; text-decoration: none; }
+/* On a narrow phone the language comes before "Log in", which is the third line of the menu. */
+@media (max-width: 479px) { .top .top-login { display: none; } }
+.top-other:hover { background: #d6ddff; }
+@media (min-width: 1120px) { .top-languages { display: block; } .top-other { display: none; } }
+.menu-button { flex: none; min-width: 44px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--color-ice); color: inherit; font: 700 1.0625rem/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
 .menu-button::before { content: ""; display: inline-block; width: 20px; height: 7px; margin-right: 8px; border-block: 2px solid currentColor; vertical-align: 2px; }
 .menu-button:hover { background: #d6ddff; } .menu-bar .menu-button { background: #ffffff24; } .menu-bar .menu-button:hover { background: #ffffff3d; }
 .languages { display: flex; gap: 4px; }
