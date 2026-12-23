@@ -129,13 +129,11 @@ export default function BankIDButton({ disabled }: { disabled?: boolean }) {
         type="button"
         onClick={begin}
         disabled={disabled || starting}
-        className="flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] text-sm font-medium transition-all hover:bg-white/[0.10] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-        style={{ color: "var(--vf-text-primary)" }}
       >
         {starting ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <i className="auth-turn" />
         ) : (
-          <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#193E8F] text-[10px] font-bold text-white">
+          <span className="auth-bankid" aria-hidden="true">
             B
           </span>
         )}
@@ -150,7 +148,7 @@ export default function BankIDButton({ disabled }: { disabled?: boolean }) {
         >
           <div
             className="relative w-full max-w-sm rounded-2xl p-6 text-center"
-            style={{ background: "var(--vf-bg-elevated)", border: "1px solid var(--vf-border)" }}
+            style={{ background: "var(--vf-bg-elevated)", border: "1px solid var(--vf-border)", color: "var(--vf-text-primary)" }}
           >
             <button
               onClick={cancel}
