@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_member
-from app.middleware.plan_check import require_plan
+from app.middleware.plan_check import get_plan_org, require_plan
 from app.features.auth.organization import FortnoxOAuthState, OrgPlan, OrgRole, Organization
 from app.features.invoicing.models import Invoice, InvoiceStatus
 from app.services.crypto import decrypt_token, encrypt_token
@@ -616,9 +616,11 @@ async def ai_chat(
     org_id = _org_id(ctx)
 
     # ── Per-day AI call limit ─────────────────────────────────────────────────
-    _ai_org = await db.get(Organization, org_id)
-    if _ai_org:
-        await _check_ai_call_limit(db, org_id, _ai_org.plan)
+    # A sandbox draws on the home org's allowance, so deleting and recreating
+    # it does not hand out a fresh one.
+    _, member = ctx
+    plan_org_id, plan = await get_plan_org(member, db)
+    await _check_ai_call_limit(db, plan_org_id, plan)
 
     # Build context
     # Low-stock list for GPT-4o context. Aggregate quantity across ALL

@@ -43,20 +43,42 @@ _ROLE_RANK: dict[OrgRole, int] = {
 }
 
 
-async def _get_org_plan(org_id: uuid.UUID, db: AsyncSession) -> OrgPlan:
-    """Return the plan of *org_id*, the request's active organisation.
+async def get_plan_org(member: OrganizationMember, db: AsyncSession) -> tuple[uuid.UUID, OrgPlan]:
+    """Return ``(org_id, plan)`` of the organisation that pays for this request.
 
-    Always pass ``member.org_id`` from ``get_current_member``. That is the org
-    the route reads and writes (it honours ``X-Branch-Org-Id``), so the gate
-    and the data can never belong to different organisations.
+    Pass the member from ``get_current_member``. Normally that is the active
+    organisation (``X-Branch-Org-Id`` aware), so the gate and the data belong to
+    the same org.
+
+    A sandbox is the exception. Any user can create one and it is stamped PRO
+    for the demo, so its own plan proves nothing: it is judged on the user's
+    home organisation, the earliest-joined one that is not a sandbox. With no
+    such organisation the plan is FREE.
     """
-    plan = await db.scalar(select(Organization.plan).where(Organization.id == org_id))
-    if plan is None:
+    row = (await db.execute(
+        select(Organization.plan, Organization.is_sandbox).where(Organization.id == member.org_id)
+    )).first()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Organization not found. Complete onboarding first.",
         )
-    return plan
+    if not row.is_sandbox:
+        return member.org_id, row.plan
+
+    home = (await db.execute(
+        select(Organization.id, Organization.plan)
+        .join(OrganizationMember, OrganizationMember.org_id == Organization.id)
+        .where(
+            OrganizationMember.user_id == member.user_id,
+            Organization.is_sandbox.is_(False),
+        )
+        .order_by(OrganizationMember.created_at.asc(), OrganizationMember.id.asc())
+        .limit(1)
+    )).first()
+    if home is None:
+        return member.org_id, OrgPlan.FREE
+    return home.id, home.plan
 
 
 def require_plan(minimum: OrgPlan):
@@ -76,7 +98,7 @@ def require_plan(minimum: OrgPlan):
         db: AsyncSession = Depends(get_db),
     ) -> None:
         current_user, member = ctx
-        plan = await _get_org_plan(member.org_id, db)
+        _, plan = await get_plan_org(member, db)
         if _PLAN_RANK.get(plan, 0) < _PLAN_RANK.get(minimum, 999):
             log.warning(
                 '"event":"plan_gate_denied","user_id":"%s","has":"%s","required":"%s"',
@@ -158,7 +180,7 @@ def require_feature(feature_name: str):
         db: AsyncSession = Depends(get_db),
     ) -> None:
         current_user, member = ctx
-        plan = await _get_org_plan(member.org_id, db)
+        _, plan = await get_plan_org(member, db)
         if not is_feature_unlocked(plan, feature_name):
             log.warning(
                 '"event":"feature_gate_denied","user_id":"%s","plan":"%s","feature":"%s"',
@@ -205,7 +227,7 @@ def require_module(module_key: str):
     ) -> None:
         _user_dict, member = ctx
         org_id = member.org_id
-        plan = await _get_org_plan(org_id, db)
+        _, plan = await get_plan_org(member, db)
 
         plan_key = plan.value if hasattr(plan, "value") else str(plan)
         allowed_modules = PLAN_MODULES.get(plan_key, frozenset())
@@ -284,7 +306,7 @@ def check_resource_limit(resource: str, count_fn: Callable[..., Awaitable[int]])
     ) -> None:
         _user_dict, member = ctx
         org_id = member.org_id
-        plan = await _get_org_plan(org_id, db)
+        _, plan = await get_plan_org(member, db)
 
         current = await count_fn(org_id, db)
 
