@@ -19,6 +19,7 @@ from app.features.portal.status import *  # noqa: F401, F403
 from app.features.purchases.payable_invoice import *  # noqa: F401, F403
 from app.features.settings.model_currencies import *  # noqa: F401, F403
 from app.features.mobile.mobile_field import *  # noqa: F401, F403
+from app.features.mobile.mobile_backup import *  # noqa: F401, F403
 from app.features.corporate.model_multi_entity import *  # noqa: F401, F403
 from app.features.corporate.cross_entity_roles import *  # noqa: F401, F403
 from app.features.compliance.governance import *  # noqa: F401, F403

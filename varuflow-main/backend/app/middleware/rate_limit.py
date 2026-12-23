@@ -187,6 +187,10 @@ _PATH_LIMITS: list[tuple[str, _Limit]] = [
     # IP-level limit stops scripted link farming. 10 per hour is well above
     # any legitimate usage (real users generate once and share).
     ("/api/referrals/generate",   _Limit(max_requests=10, window_seconds=3600)),
+    # Phone app sync — each open phone polls 3 times a minute. Its own bucket,
+    # so phones behind a shop's router cannot use up the 100/min that the
+    # website gets on the same IP. Room for about 30 phones plus their pushes.
+    ("/api/mobile-backup",        _Limit(max_requests=120, window_seconds=60)),
 ]
 
 # Paths that must NEVER be rate-limited. These are external callers that
