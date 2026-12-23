@@ -3,7 +3,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, String, func, select
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -15,6 +15,7 @@ from app.database import Base, get_db
 from app.middleware.auth import get_current_member
 from app.features.auth.organization import OrgPlan, OrgRole, Organization, SubscriptionPause
 from app.services.audit import log_action
+from app.services.second_factor import TOTP_HEADER, require_enrolled_second_factor
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -95,6 +96,7 @@ async def create_checkout_session(
     body: CheckoutRequest = CheckoutRequest(),
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
+    totp_code: str | None = Header(default=None, alias=TOTP_HEADER),
 ):
     """Create a Stripe Checkout session for a paid plan upgrade.
 
@@ -115,6 +117,7 @@ async def create_checkout_session(
     current_user, member = ctx
     if member.role != OrgRole.OWNER:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the organization owner can manage billing")
+    await require_enrolled_second_factor(current_user, totp_code, db)
     org = await db.get(Organization, org_id)
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
@@ -165,6 +168,7 @@ async def create_checkout_session(
 async def create_portal_session(
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
+    totp_code: str | None = Header(default=None, alias=TOTP_HEADER),
 ):
     """Create a Stripe Customer Portal session for managing subscriptions.
 
@@ -176,9 +180,10 @@ async def create_portal_session(
 
     stripe = _stripe()
     org_id = _org(ctx)
-    _, member = ctx
+    current_user, member = ctx
     if member.role != OrgRole.OWNER:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the organization owner can manage billing")
+    await require_enrolled_second_factor(current_user, totp_code, db)
     org = await db.get(Organization, org_id)
     if not org or not org.stripe_customer_id:
         raise HTTPException(status_code=400, detail="No Stripe customer found. Upgrade first.")

@@ -185,6 +185,8 @@ async def get_current_user(
     return {
         "user_id": uid,
         "email": payload.get("email", ""),
+        # Supabase authenticator assurance level: "aal2" after a second factor.
+        "aal": payload.get("aal"),
     }
 
 

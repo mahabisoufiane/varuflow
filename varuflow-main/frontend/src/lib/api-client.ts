@@ -207,12 +207,13 @@ async function request<T = any>(
     const body = await res.json().catch(() => ({}));
     const message = humanizeError(body.detail, res.status);
     if (res.status >= 500 && !silent && isMutation) toast.error(message);
-    const err = new Error(message) as Error & { status?: number; code?: string; module?: string; currentPlan?: string };
+    const err = new Error(message) as Error & { status?: number; code?: string; module?: string; currentPlan?: string; methods?: string[] };
     err.status = res.status;
     if (typeof body.detail === "object" && body.detail !== null && "code" in body.detail) {
       err.code = body.detail.code;
       err.module = body.detail.module;
       err.currentPlan = body.detail.current_plan;
+      err.methods = body.detail.methods;
     }
     throw err;
   }
@@ -230,6 +231,10 @@ async function request<T = any>(
  * Technical strings never escape to the user.
  */
 function humanizeError(detail: unknown, status: number): string {
+  if (typeof detail === "object" && detail !== null && "code" in detail) {
+    const d = detail as { code: string; message?: string };
+    if (d.code.startsWith("MFA_") && d.message) return d.message;
+  }
   if (status === 401) return "Your session has expired — please sign in again.";
   if (status === 403) {
     if (typeof detail === "object" && detail !== null && "code" in detail) {
@@ -263,8 +268,8 @@ export const api = {
     request<T>(path, { _silent: opts?.silent }),
 
   /** POST request with a JSON body. */
-  post: <T = any>(path: string, data: unknown) =>
-    request<T>(path, { method: "POST", body: JSON.stringify(data) }),
+  post: <T = any>(path: string, data: unknown, headers?: Record<string, string>) =>
+    request<T>(path, { method: "POST", body: JSON.stringify(data), headers }),
 
   /** PUT request with a JSON body — replaces the entire resource. */
   put: <T = any>(path: string, data: unknown) =>

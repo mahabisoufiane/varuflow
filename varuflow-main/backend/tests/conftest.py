@@ -29,13 +29,34 @@ from collections.abc import AsyncGenerator
 
 import pytest
 import pytest_asyncio
+import sqlalchemy.ext.asyncio as _sa_asyncio
+from fastapi import Depends
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.pool import NullPool
 
-from app.database import async_session, engine
+# pytest-asyncio gives every test its own event loop, and an asyncpg connection
+# only works on the loop that opened it. With the app's connection pool, the
+# next test got a dead connection, `_postgres_reachable()` returned False, and
+# DB tests were silently skipped. Build the test engine without a pool.
+_real_create_async_engine = _sa_asyncio.create_async_engine
+
+
+def _create_unpooled_engine(url, **kwargs):
+    for key in ("pool_size", "max_overflow", "pool_timeout", "pool_recycle", "pool_pre_ping"):
+        kwargs.pop(key, None)
+    return _real_create_async_engine(url, poolclass=NullPool, **kwargs)
+
+
+_sa_asyncio.create_async_engine = _create_unpooled_engine
+try:
+    from app.database import async_session, engine, get_db
+finally:
+    _sa_asyncio.create_async_engine = _real_create_async_engine
+
 from app.main import app
-from app.middleware.auth import MemberCtx, get_current_member
+from app.middleware.auth import MemberCtx, get_current_member, get_current_user
 from app.middleware.rate_limit import _reset_for_tests as _reset_rate_limit
 from app.features.auth.organization import Organization, OrganizationMember, OrgRole
 
@@ -62,6 +83,9 @@ async def _postgres_reachable() -> bool:
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     reachable = await _postgres_reachable()
     if not reachable:
+        # In CI the database is part of the job, so a skip would hide a broken run.
+        if os.environ.get("CI"):
+            pytest.fail("PostgreSQL not reachable in CI")
         pytest.skip("PostgreSQL not reachable — run `docker compose up db` or set DATABASE_URL")
     async with async_session() as session:
         yield session
@@ -102,12 +126,23 @@ def client_factory():
             await client.get("/api/inventory/products")
     """
     def _build(member: OrganizationMember):
-        async def _override():
-            user = {"user_id": member.user_id, "email": "test@varuflow.local"}
-            return MemberCtx(user, member)
+        user = {"user_id": member.user_id, "email": "test@varuflow.local"}
 
+        async def _override_user():
+            return user
+
+        async def _override(db: AsyncSession = Depends(get_db)):
+            # As in the real dependency, hand routes a member row that belongs
+            # to the request's own session, plus the org's plan.
+            row = await db.get(OrganizationMember, member.id) or member
+            org = await db.get(Organization, row.org_id)
+            return MemberCtx(user, row, org.plan if org else None)
+
+        # Plan and module gates depend on get_current_user directly.
+        app.dependency_overrides[get_current_user] = _override_user
         app.dependency_overrides[get_current_member] = _override
         return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
     yield _build
     app.dependency_overrides.pop(get_current_member, None)
+    app.dependency_overrides.pop(get_current_user, None)

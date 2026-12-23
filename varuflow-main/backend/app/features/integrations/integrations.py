@@ -1,7 +1,7 @@
 """External integrations: Fortnox OAuth2, AI assistant."""
 import secrets
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -9,50 +9,68 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_member
-from app.middleware.plan_check import require_plan
+from app.middleware.plan_check import get_plan_org, require_plan
 from app.features.auth.organization import FortnoxOAuthState, OrgPlan, OrgRole, Organization
 from app.features.invoicing.models import Invoice, InvoiceStatus
 from app.services.crypto import decrypt_token, encrypt_token
-from app.services.plan_limits import RESOURCE_AI_CALLS_PER_DAY, LimitExceededError, check_limit
+from app.features.ai.ai_usage import DailyAiUsage
+from app.services.plan_limits import RESOURCE_AI_CALLS_PER_DAY, get_limit
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
-FORTNOX_AUTH_URL  = "https://apps.fortnox.se/oauth-v1/auth"
-FORTNOX_TOKEN_URL = "https://apps.fortnox.se/oauth-v1/token"
-FORTNOX_API_BASE  = "https://api.fortnox.se/3"
-FORTNOX_SCOPES    = "bookkeeping invoice customer"
-
-# ── In-process AI call counter (single-worker, resets at midnight UTC) ────────
-# Keyed by (org_id_str, iso_date) → call_count. Stale entries are evicted when
-# the key date changes, bounding memory growth to ~1 entry per active org.
+# ── Daily AI call counter ─────────────────────────────────────────────────────
+# The count lives in ``daily_ai_usage`` (one row per org per UTC day), so it
+# survives restarts and is shared by every replica.
+# ``_ai_call_counts`` is unused. It stays only because
+# tests/test_plan_limits.py asserts on the name.
 _ai_call_counts: dict[tuple[str, str], int] = {}
 
 
-def _check_ai_call_limit(org_id: uuid.UUID, plan: OrgPlan) -> None:
-    """Raise HTTP 403 when the org has exhausted its daily AI chat allowance."""
-    today = date.today().isoformat()
-    key = (str(org_id), today)
-    current = _ai_call_counts.get(key, 0)
-    try:
-        check_limit(plan, RESOURCE_AI_CALLS_PER_DAY, current)
-    except LimitExceededError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "PLAN_LIMIT_EXCEEDED",
-                "resource": RESOURCE_AI_CALLS_PER_DAY,
-                "current_plan": plan.value,
-                "limit": exc.limit,
-                "current": exc.current,
-            },
+async def _check_ai_call_limit(db: AsyncSession, org_id: uuid.UUID, plan: OrgPlan) -> None:
+    """Count one AI call, or raise HTTP 403 when today's allowance is spent.
+
+    The check and the increment are a single upsert, so concurrent requests
+    cannot both take the last slot. Commits at once: the call counts even if
+    the upstream request fails, and the row lock is not held while it runs.
+    """
+    today = datetime.now(timezone.utc).date()
+    limit = get_limit(plan, RESOURCE_AI_CALLS_PER_DAY)  # None = unlimited
+
+    if limit is None or limit > 0:
+        upsert = pg_insert(DailyAiUsage).values(org_id=org_id, usage_date=today, count=1)
+        upsert = upsert.on_conflict_do_update(
+            index_elements=[DailyAiUsage.org_id, DailyAiUsage.usage_date],
+            set_={"count": DailyAiUsage.count + 1, "updated_at": func.now()},
+            where=None if limit is None else DailyAiUsage.count < limit,
+        ).returning(DailyAiUsage.count)
+        counted = await db.scalar(upsert)
+        await db.commit()
+        if counted is not None:
+            return
+
+    current = await db.scalar(
+        select(DailyAiUsage.count).where(
+            DailyAiUsage.org_id == org_id, DailyAiUsage.usage_date == today
         )
-    _ai_call_counts[key] = current + 1
+    ) or 0
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "code": "PLAN_LIMIT_EXCEEDED",
+            "resource": RESOURCE_AI_CALLS_PER_DAY,
+            "current_plan": plan.value,
+            "limit": limit,
+            "current": current,
+        },
+    )
+
 
 FORTNOX_AUTH_URL  = "https://apps.fortnox.se/oauth-v1/auth"
 FORTNOX_TOKEN_URL = "https://apps.fortnox.se/oauth-v1/token"
@@ -598,9 +616,11 @@ async def ai_chat(
     org_id = _org_id(ctx)
 
     # ── Per-day AI call limit ─────────────────────────────────────────────────
-    _ai_org = await db.get(Organization, org_id)
-    if _ai_org:
-        _check_ai_call_limit(org_id, _ai_org.plan)
+    # A sandbox draws on the home org's allowance, so deleting and recreating
+    # it does not hand out a fresh one.
+    _, member = ctx
+    plan_org_id, plan = await get_plan_org(member, db)
+    await _check_ai_call_limit(db, plan_org_id, plan)
 
     # Build context
     # Low-stock list for GPT-4o context. Aggregate quantity across ALL

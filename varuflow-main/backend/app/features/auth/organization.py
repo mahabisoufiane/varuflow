@@ -165,8 +165,13 @@ class Organization(SoftDeleteMixin, Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    # Deleting an org must delete its members (the FK is ON DELETE CASCADE).
+    # Without this the ORM tried to set their org_id to NULL and the delete failed.
     members: Mapped[list["OrganizationMember"]] = relationship(
-        "OrganizationMember", back_populates="organization"
+        "OrganizationMember",
+        back_populates="organization",
+        cascade="save-update, merge, delete",
+        passive_deletes=True,
     )
 
 
