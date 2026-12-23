@@ -73,6 +73,12 @@ def _hash_magic_token(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _is_development() -> bool:
+    """Only here may a sign-in link or code appear in a response. A failed send proves nothing
+    about who is asking, so everywhere else it goes to the inbox or nowhere."""
+    return settings.ENV.strip().lower() == "development"
+
+
 # ── Schemas ──────────────────────────────────────────────────────────────────
 
 class MagicLinkRequest(BaseModel):
@@ -81,7 +87,7 @@ class MagicLinkRequest(BaseModel):
 
 class MagicLinkResponse(BaseModel):
     status: str
-    # Only populated in dev (Resend not configured)
+    # Only populated when ENV=development and the email could not be sent
     dev_magic_url: str | None = None
 
 
@@ -280,10 +286,10 @@ async def request_magic_link(
             magic_url=magic_url,
             org_name=org_name,
         )
-        if not sent:
+        if not sent and _is_development():
             dev_urls.append(magic_url)
 
-    # In dev (Resend not configured), return the first URL directly so
+    # In development, when nothing could be sent, return the first URL so
     # devs can test. We only surface the first to avoid leaking multi-
     # org presence when several customers happen to share the email.
     return MagicLinkResponse(
@@ -982,7 +988,7 @@ async def request_portal_otp(
 
     Returns ``status=sent`` regardless of match (email enumeration
     defense). Silently skips when a live code was issued in the last
-    60 seconds. In dev (no RESEND_API_KEY) the code is returned in
+    60 seconds. Only with ENV=development is an unsent code returned in
     the response body for testing.
     """
     email_norm = body.email.strip().lower()
@@ -1060,7 +1066,7 @@ async def request_portal_otp(
             expires_in_seconds=otp_svc.OTP_TTL_SECONDS,
             org_name=org_name,
         )
-        if not sent and dev_code is None:
+        if not sent and dev_code is None and _is_development():
             dev_code = issued.code
 
     return OtpRequestResponse(status="sent", dev_code=dev_code)
