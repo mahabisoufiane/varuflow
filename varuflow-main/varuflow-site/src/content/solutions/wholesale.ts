@@ -8,8 +8,8 @@ export const wholesale: Solution = {
     en: "Your B2B customers deserve a modern portal",
   },
   subheadline: {
-    sv: "Låt kunderna lägga ordrar, följa fakturor och se leveransstatus i en portal med er profil — medan ni sköter lager, kreditvillkor och e-fakturering från en instrumentpanel.",
-    en: "Let customers place orders, track invoices, and see delivery status in a branded portal — while you manage inventory, credit terms, and e-invoicing from one dashboard.",
+    sv: "Låt kunderna lägga ordrar, följa fakturor och se leveransstatus i en portal i ditt varumärke, medan du sköter lager, kreditvillkor och fakturor på ett ställe.",
+    en: "Let customers place orders, track invoices, and see delivery status in a portal in your brand, while you manage inventory, credit terms and invoices in one place.",
   },
   painPoints: [
     {
@@ -21,7 +21,7 @@ export const wholesale: Solution = {
     {
       pain: { sv: "Fakturering och betalningsbevakning tar dagar varje månad", en: "Invoicing and payment chasing eat days every month" },
       detail: { sv: "Manuell fakturering mot leveranser, och ingen hinner jaga förfallna betalningar.", en: "Manual invoicing against deliveries, and nobody has time to chase overdue payments." },
-      solution: { sv: "Fakturor skapas ur ordrarna med rätt moms och OCR, e-faktura via Peppol ingår, och påminnelser går ut automatiskt.", en: "Invoices are created from the orders with correct VAT and OCR, Peppol e-invoicing included, and reminders go out automatically." },
+      solution: { sv: "Fakturor skapas ur ordrarna med rätt moms och OCR, e-fakturan får du som Peppol-fil, och påminnelser går ut automatiskt.", en: "Invoices are created from the orders with correct VAT and OCR, the e-invoice comes as a Peppol file, and reminders go out automatically." },
       moduleSlug: "invoicing",
     },
     {
@@ -32,7 +32,7 @@ export const wholesale: Solution = {
     },
   ],
   compliance: {
-    sv: "Personuppgifter krypteras i vila och under överföring, och din data kan exporteras när som helst — som allt annat i Varuflow.",
-    en: "Personal data is encrypted at rest and in transit, and your data can be exported at any time — like everything else in Varuflow.",
+    sv: "Dina kunders e-post, telefonnummer och adresser krypteras i databasen, och du kan exportera din data när du vill.",
+    en: "Your customers’ email, phone numbers and addresses are encrypted in the database, and you can export your data whenever you want.",
   },
 };

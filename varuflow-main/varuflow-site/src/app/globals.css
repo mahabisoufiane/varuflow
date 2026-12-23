@@ -1,51 +1,25 @@
 @import "tailwindcss";
 @source "../";
 
-/* ─────────────────────────────────────────────────────────────────────
-   Varuflow marketing site — design tokens (Tailwind v4, CSS-first).
-   Nordic aesthetic: generous whitespace, high contrast, flat color.
-   No gradients anywhere. Brand primary = the product's Steel Blue.
-   ──────────────────────────────────────────────────────────────────── */
+/* Varuflow: a winter day in print inks. Cobalt is the brand, sun is only ever the goods and what you press,
+   coral, mint, lilac and pink give each page its own world. */
 @theme {
-  /* Brand */
-  --color-brand: #2f5ea8;          /* Steel Blue — matches the product */
-  --color-brand-strong: #254b87;   /* hover / active */
-  --color-brand-soft: #e8eef7;     /* tinted surfaces, light only */
-
-  /* Accent (one, used sparingly) — the product's teal secondary */
-  --color-accent: #0d9488;
-
-  /* Neutral scale — cool graphite, mirrors the app's dark tokens */
-  --color-ink: #0f1117;            /* near-black text / dark surfaces */
-  --color-ink-soft: #3f4450;
-  --color-mist: #6b7280;           /* secondary text */
-  --color-line: #e5e7eb;           /* hairlines */
+  --color-navy: #171c4e;
+  --color-navy-deep: #0d1033;
+  --color-navy-light: #333c96;
+  --color-cobalt: #3a45f5;
+  --color-sun: #ffc933;
+  --color-coral: #ff6a45;
+  --color-mint: #a3ecd0;
+  --color-lilac: #cbbcff;
+  --color-pink: #ffc0d8;
+  --color-ice: #e9edff;
+  --color-mist: #ced4ff;
+  --color-ink: #12153a;
+  --color-mute: #51567c;
+  --color-line: #ccd2ee;
   --color-paper: #ffffff;
-  --color-paper-shade: #f6f7f9;    /* alternating sections */
-
-  /* Type scale (rem) */
-  --text-display: 3.5rem;
-  --text-display--line-height: 1.05;
-  --text-headline: 2.25rem;
-  --text-headline--line-height: 1.15;
-  --text-title: 1.375rem;
-  --text-title--line-height: 1.3;
-  --text-body: 1rem;
-  --text-body--line-height: 1.65;
-  --text-small: 0.875rem;
-  --text-small--line-height: 1.5;
-
-  /* Fonts — wired to next/font variables set in [locale]/layout.tsx */
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-space-grotesk), var(--font-inter), sans-serif;
-
-  /* Radii / spacing accents */
-  --radius-card: 0.875rem;
+  --font-sans: var(--font-bricolage), system-ui, sans-serif;
+  --font-number: var(--font-bricolage), system-ui, sans-serif;
 }
-
-body {
-  background: var(--color-paper);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
+@import "./site.css";

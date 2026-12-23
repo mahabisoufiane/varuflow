@@ -8,8 +8,8 @@ export const restaurants: Solution = {
     en: "Front of house meets back of house",
   },
   subheadline: {
-    sv: "Bordskassa, onlinebokning, lagerkoll i köket och leverantörsbeställningar — sammankopplat så att inget faller mellan stolarna.",
-    en: "Table POS, online reservations, kitchen stock management, and supplier ordering — linked together so nothing slips through the cracks.",
+    sv: "Lagerkoll i köket, beställningar till leverantörer och marginaler på ett ställe, så att inget faller mellan stolarna.",
+    en: "Kitchen stock, supplier orders and margins in one place, so nothing slips through the cracks.",
   },
   painPoints: [
     {
@@ -19,9 +19,9 @@ export const restaurants: Solution = {
       moduleSlug: "inventory",
     },
     {
-      pain: { sv: "Kassan är byggd för butik, inte för servering", en: "The register was built for shops, not service" },
-      detail: { sv: "Notor som ska delas, bord som byter gäster, och en kö vid disken.", en: "Bills that need splitting, tables that change guests, and a queue at the counter." },
-      solution: { sv: "En snabb kassa med Swish, kort och kontant och kvitto på sekunder — byggd för tempot vid disken.", en: "A fast register with Swish, card and cash and receipts in seconds — built for the pace at the counter." },
+      pain: { sv: "Kassan och köket pratar inte med varandra", en: "The till and the kitchen do not talk" },
+      detail: { sv: "Det som säljs vid disken syns inte i lagret, och kön växer medan någon räknar.", en: "What is sold at the counter does not show in stock, and the queue grows while someone counts." },
+      solution: { sv: "En snabb kassa vid disken som räknar ner lagret vid varje köp. Bordsbokning och delade notor finns inte ännu.", en: "A fast till at the counter that counts stock down with every sale. Table booking and split bills are not there yet." },
       moduleSlug: "pos",
     },
     {
@@ -32,7 +32,7 @@ export const restaurants: Solution = {
     },
   ],
   compliance: {
-    sv: "Personuppgifter krypteras i vila och under överföring, och din data kan exporteras när som helst — som allt annat i Varuflow.",
-    en: "Personal data is encrypted at rest and in transit, and your data can be exported at any time — like everything else in Varuflow.",
+    sv: "Dina kunders e-post, telefonnummer och adresser krypteras i databasen, och du kan exportera din data när du vill.",
+    en: "Your customers’ email, phone numbers and addresses are encrypted in the database, and you can export your data whenever you want.",
   },
 };

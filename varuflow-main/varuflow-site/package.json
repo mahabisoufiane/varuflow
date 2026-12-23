@@ -6,10 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node test/site.spec.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.23.0",
     "next": "16.2.10",
     "next-intl": "^4.13.1",
     "react": "19.2.4",

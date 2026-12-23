@@ -8,8 +8,8 @@ export const retail: Solution = {
     en: "Sell anywhere. Never lose track of stock.",
   },
   subheadline: {
-    sv: "Mobil kassa på valfri enhet, streckkodsskanning, lagersaldo i realtid i alla butiker och automatiska beställningspunkter.",
-    en: "Mobile POS that works on any device, barcode scanning, real-time inventory across all locations, and automatic reorder points.",
+    sv: "Streckkodsskanning på valfri enhet, lagersaldo i realtid i alla butiker och automatiska beställningspunkter.",
+    en: "Barcode scanning on any device, real-time inventory across all locations, and automatic reorder points.",
   },
   painPoints: [
     {
@@ -32,7 +32,7 @@ export const retail: Solution = {
     },
   ],
   compliance: {
-    sv: "Personuppgifter krypteras i vila och under överföring, och din data kan exporteras när som helst — som allt annat i Varuflow.",
-    en: "Personal data is encrypted at rest and in transit, and your data can be exported at any time — like everything else in Varuflow.",
+    sv: "Dina kunders e-post, telefonnummer och adresser krypteras i databasen, och du kan exportera din data när du vill.",
+    en: "Your customers’ email, phone numbers and addresses are encrypted in the database, and you can export your data whenever you want.",
   },
 };
