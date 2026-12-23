@@ -3,6 +3,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { EndBand } from "@/components/site/EndBand";
 import { JsonLd } from "@/components/site/JsonLd";
+import { ModuleScene } from "@/components/film/ModuleScene";
 import { StartButton } from "@/components/ui/Button";
 import { BookDemoButton } from "@/components/site/BookDemoButton";
 import { Desk } from "@/components/site/Desk";
@@ -69,6 +70,7 @@ export default async function ModulePage({ params }: { params: Params }) {
           <h1 className="giant">{m.name[loc]}</h1>
           <p className="lead">{m.valueProp[loc]}</p>
           <div className="buttons"><StartButton locale={loc} label={t("cta")} /><BookDemoButton label={nav("demo")} /></div>
+          <ModuleScene name={m.slug} large />
         </div>
         <Desk>
           <div className="paper does">
@@ -85,7 +87,7 @@ export default async function ModulePage({ params }: { params: Params }) {
 
       <section className="section">
         <h2 className="large">{t("worksWith")}</h2>
-        <Ledger entries={related.map((r) => ({ href: `/modules/${r.slug}`, title: r.name[loc], text: r.description[loc] }))} />
+        <Ledger entries={related.map((r) => ({ href: `/modules/${r.slug}`, title: r.name[loc], text: r.description[loc], scene: r.slug }))} />
       </section>
 
       <EndBand title={t("ctaTitle", { module: m.name[loc] })} text={t("ctaSub")}>

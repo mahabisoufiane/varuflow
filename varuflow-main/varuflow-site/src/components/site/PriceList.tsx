@@ -26,7 +26,7 @@ export function PriceList({ locale, yearly = false, level: Name = "h2" }: { loca
       {TIERS.map((tier) => (
         <article key={tier.id} className="plan" data-plan={tier.id}>
           <Name>{t(`tierNames.${tier.id}`)}</Name>
-          <p className="plan-price" aria-live="polite"><b>{money(yearly ? tier.yearlyPerMonth : tier.monthly, locale)}</b> {t("perMonth")}</p>
+          <p className="plan-price" aria-live="polite"><b key={String(yearly)} data-roll={yearly ? "down" : undefined}>{money(yearly ? tier.yearlyPerMonth : tier.monthly, locale)}</b> {t("perMonth")}</p>
           <p className="plan-note">{yearly ? <>{t("billing.billedYearly")}. {t("billing.annualTotal", { price: money(tier.annual, locale) })}.</> : t("billing.billedMonthly")}</p>
           <dl>{rows.map(([key, value]) => <div key={key}><dt>{t(`table.${key}`)}</dt><dd>{value(tier)}</dd></div>)}</dl>
           <StartButton locale={locale} label={t("cta")} plan={tier.id} />

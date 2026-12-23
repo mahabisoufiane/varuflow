@@ -46,6 +46,10 @@
     "meta": {
       "title": "Varuflow — The business OS for Nordic wholesalers",
       "description": "Inventory, invoicing and AI forecasting in one platform. Built for Nordic wholesalers. 14 days free."
+    },
+    "sheet": {
+      "title": "The order becomes the invoice",
+      "sub": "Try it. One press turns the delivery note into an invoice with VAT and a payment reference. One more marks it as paid."
     }
   },
   "localeSwitcher": {
@@ -186,5 +190,33 @@
     "isPaid": "Invoice {n} is marked as paid.",
     "pickedBy": "Picked by",
     "packedBy": "Packed by"
+  },
+  "film": {
+    "label": "Drawn film: an order is picked, packed, driven out, received by the shop and paid.",
+    "stock": "Stock",
+    "invoice": "Invoice",
+    "paidStamp": "PAID",
+    "play": "Play the film",
+    "pause": "Pause the film",
+    "pick": {
+      "name": "Pick",
+      "text": "The carton leaves the shelf and the stock count drops."
+    },
+    "pack": {
+      "name": "Pack",
+      "text": "The delivery note is printed and travels with the carton."
+    },
+    "drive": {
+      "name": "Drive",
+      "text": "The order is loaded and on its way to the customer."
+    },
+    "deliver": {
+      "name": "Deliver",
+      "text": "The shop receives it. The same order becomes an invoice."
+    },
+    "paid": {
+      "name": "Get paid",
+      "text": "The right VAT, its own payment reference, and finally paid."
+    }
   }
 }

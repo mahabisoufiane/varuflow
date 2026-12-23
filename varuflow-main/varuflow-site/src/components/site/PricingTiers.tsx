@@ -10,7 +10,7 @@ export function PricingTiers({ locale }: { locale: AppLocale }) {
   const t = useTranslations("pricingPage");
   const [yearly, setYearly] = useState(false);
   return (
-    <div>
+    <div className="period">
       <div role="group" aria-label={`${t("billing.monthly")} / ${t("billing.yearly")}`} className="switch">
         {[false, true].map((y) => <button key={String(y)} type="button" aria-pressed={yearly === y} onClick={() => setYearly(y)}>{t(y ? "billing.yearly" : "billing.monthly")}</button>)}
       </div>

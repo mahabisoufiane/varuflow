@@ -57,6 +57,7 @@ export default async function LocaleLayout({
     demo: all.demo,
     consent: all.consent,
     sheet: all.sheet,
+    film: all.film,
   } as unknown as Messages;
 
   return (

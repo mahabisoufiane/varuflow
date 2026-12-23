@@ -46,6 +46,10 @@
     "meta": {
       "title": "Varuflow — Affärssystemet för nordiska grossister",
       "description": "Lager, fakturering och AI-prognoser i en plattform. Byggt för nordiska grossister. 14 dagar gratis."
+    },
+    "sheet": {
+      "title": "Ordern blir fakturan",
+      "sub": "Prova själv. Ett tryck gör följesedeln till en faktura med moms och OCR-nummer. Ett till markerar den som betald."
     }
   },
   "localeSwitcher": {
@@ -186,5 +190,33 @@
     "isPaid": "Faktura {n} är markerad som betald.",
     "pickedBy": "Plockat av",
     "packedBy": "Packat av"
+  },
+  "film": {
+    "label": "Tecknad film: en order plockas, packas, körs ut, tas emot i butiken och betalas.",
+    "stock": "Saldo",
+    "invoice": "Faktura",
+    "paidStamp": "BETALD",
+    "play": "Spela filmen",
+    "pause": "Pausa filmen",
+    "pick": {
+      "name": "Plocka",
+      "text": "Kartongen lämnar hyllan och saldot räknas ner."
+    },
+    "pack": {
+      "name": "Packa",
+      "text": "Följesedeln skrivs ut och följer med kartongen."
+    },
+    "drive": {
+      "name": "Kör ut",
+      "text": "Ordern är lastad och på väg till kunden."
+    },
+    "deliver": {
+      "name": "Leverera",
+      "text": "Butiken tar emot. Samma order blir en faktura."
+    },
+    "paid": {
+      "name": "Få betalt",
+      "text": "Rätt moms, eget OCR-nummer, och till sist betald."
+    }
   }
 }

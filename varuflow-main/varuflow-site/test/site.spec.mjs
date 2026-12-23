@@ -105,11 +105,35 @@ const name = process.env.BROWSER ?? "chromium";
       assert.doesNotMatch(text, /\bkassa|bordskassa|point of sale|\bPOS\b/i, l + p);
     }
     await page.goto(`${base}/${l}`); await page.evaluate(() => document.fonts.ready);
-    const bottom = await page.locator(".invoice .step").evaluate((e) => e.getBoundingClientRect().bottom);
-    assert(bottom <= height, `the button is below the first screen at ${width}x${height} ${l}: ${bottom}`);
+    const seen = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { trial: r(".opening .button.go").bottom, film: innerHeight - r(".film-stage").top }; });
+    assert(seen.trial <= height && seen.film >= 240, `first screen at ${width}x${height} ${l}: ${JSON.stringify(seen)}`);
     await page.context().close();
   }
   console.log("first screen: passed");
+
+  // The film: runs by itself, stops when paused and when off screen, opens at any chapter, and tells the truth about the order.
+  {
+    const page = await visit(); await page.goto(base + "/sv");
+    const place = () => page.locator('[data-part="world"]').getAttribute("transform"), walker = () => page.locator('[data-part="worker-front"]').getAttribute("transform");
+    await page.waitForFunction(() => document.querySelector(".film-play").dataset.playing === "true");
+    const a = await walker(); await page.waitForTimeout(500); assert.notEqual(await walker(), a, "the film does not run");
+    await page.locator(".film-bar li button").nth(2).click(); await page.waitForTimeout(100);
+    assert.equal(await page.locator('.film-bar [aria-current="step"]').innerText(), "Kör ut"); assert.match(await page.locator(".film-says").innerText(), /på väg till kunden/);
+    await page.locator(".film-play").focus(); await page.keyboard.press("Enter"); const still = await walker(); await page.waitForTimeout(400); assert.equal(await walker(), still, "paused, yet it moves");
+    await page.locator(".film-bar li button").nth(4).click(); assert.match(plainSpaces(await page.locator('[data-part="invoice"]').textContent()), /Faktura 1042.*2 766,10 kr.*BETALD/);
+    assert(Number(await page.locator('[data-part="stamp"]').getAttribute("opacity")) === 1);
+    await page.locator(".film-play").click(); await page.locator(".film-bar li button").nth(2).click();
+    await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" })); await page.waitForTimeout(300); const away = await place(); await page.waitForTimeout(500); assert.equal(await place(), away, "it runs while nobody can see it");
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.waitForTimeout(500); assert.notEqual(await place(), away, "it does not go on when seen again");
+    // Each small picture plays when it is seen.
+    await page.locator(".ledger .scene").first().scrollIntoViewIfNeeded(); await page.waitForFunction(() => document.querySelector(".ledger .scene").hasAttribute("data-run"));
+    assert.equal(await page.locator(".ledger .scene").count(), 6);
+    await page.goto(base + "/sv/modules/inventory"); await page.waitForFunction(() => document.querySelector(".scene.large").hasAttribute("data-run"), null, { timeout: 2500 }); await page.context().close();
+    const calm = await visit({ reducedMotion: "reduce" }); await calm.goto(base + "/sv"); await calm.waitForTimeout(500);
+    const part = () => calm.locator('[data-part="worker-front"]').getAttribute("transform"), stands = await part(); await calm.waitForTimeout(400); assert.equal(await part(), stands, "it moves although less motion was asked for");
+    await calm.locator(".film-bar li button").nth(4).click(); assert.equal(await calm.locator('.film-bar [aria-current="step"]').innerText(), "Få betalt"); await calm.context().close();
+  }
+  console.log("the film: passed");
 
   // With "reduce motion" nothing moves; without JavaScript the finished invoice is there to read.
   {
@@ -147,7 +171,7 @@ const name = process.env.BROWSER ?? "chromium";
   {
     const page = await visit({ viewport: { width: 390, height: 844 } }), sent = [];
     await page.route("**/api/lead", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
-    for (const open of [async () => page.goto(base + "/sv/demo"), async () => { await page.goto(base + "/sv"); await page.waitForTimeout(800); await page.click(".opening .say .button.line"); }]) {
+    for (const open of [async () => page.goto(base + "/sv/demo"), async () => { await page.goto(base + "/sv"); await page.waitForTimeout(800); await page.click(".opening .marquee .button.line"); }]) {
       await open(); const form = page.locator("form:visible");
       await form.locator("button[type=submit]").click(); assert.equal(await page.locator(".form-done").count(), 0, "an empty form was sent");
       await form.locator("[name=name]").fill("Test Person"); await form.locator("[name=company]").fill("Test AB"); await form.locator("[name=email]").fill("test@example.com"); await form.locator("[name=size]").selectOption("6-20");

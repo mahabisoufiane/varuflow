@@ -7,6 +7,7 @@ import { Desk } from "@/components/site/Desk";
 import { Ledger } from "@/components/site/Ledger";
 import { PriceList } from "@/components/site/PriceList";
 import { SampleSheet } from "@/components/site/SampleSheet";
+import { OrderFilm } from "@/components/film/OrderFilm";
 import { StartButton } from "@/components/ui/Button";
 import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
@@ -71,13 +72,24 @@ export default async function HomePage({
           },
         }}
       />
-      {/* The paper that runs a wholesaler: an order that becomes its invoice. */}
-      <section className="hero opening">
-        <div className="say">
+      {/* The way of one order, from the shelf to paid. */}
+      <section className="opening">
+        <div className="marquee">
           <h1 className="title">{t("hero.h1")}</h1>
-          <p className="lead">{t("hero.sub")}</p>
-          <div className="buttons">{start}{demo}</div>
-          <p className="fine">{t("hero.trialNote", { price: money(TIERS[0].monthly, loc) })}</p>
+          <div className="marquee-say">
+            <p className="lead">{t("hero.sub")}</p>
+            <div className="buttons">{start}{demo}</div>
+            <p className="fine">{t("hero.trialNote", { price: money(TIERS[0].monthly, loc) })}</p>
+          </div>
+        </div>
+        <OrderFilm />
+      </section>
+
+      {/* The same order as paper: the visitor turns it into its invoice. */}
+      <section className="split try">
+        <div className="say">
+          <h2 className="large">{t("sheet.title")}</h2>
+          <p className="lead">{t("sheet.sub")}</p>
         </div>
         <Desk><SampleSheet /></Desk>
       </section>
@@ -96,7 +108,7 @@ export default async function HomePage({
           <h2 className="large">{t("modules.title")}</h2>
           <p className="lead">{t("modules.sub")}</p>
         </div>
-        <Ledger entries={MODULES.map((m) => ({ href: `/modules/${m.slug}`, title: m.name[loc], text: m.description[loc] }))} />
+        <Ledger entries={MODULES.map((m) => ({ href: `/modules/${m.slug}`, title: m.name[loc], text: m.description[loc], scene: m.slug }))} />
       </section>
 
       <section className="section">

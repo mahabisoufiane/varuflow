@@ -2,7 +2,7 @@
 
 /* One sheet of paper, three states: what was picked, what is billed, what is paid.
    All three are in the HTML; without JavaScript the finished invoice is shown. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { SAMPLE, sampleTotals } from "@/content/sample-invoice";
 import { asLocale } from "@/lib/links";
@@ -21,6 +21,14 @@ export function SampleSheet() {
   const { amounts, net, vat, total } = sampleTotals();
   const due = locale === "sv" ? `${amount(total)} kr` : `SEK ${amount(total)}`;
   const n = SAMPLE.number;
+
+  // The sheet comes out of the printer the first time it is seen. Until then, and without JavaScript, it is simply there.
+  useEffect(() => {
+    const paper = root.current!.querySelector<HTMLElement>(".paper")!;
+    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { paper.classList.add("printed"); watch.disconnect(); } }, { rootMargin: "0px 0px -18% 0px" });
+    if (paper.getBoundingClientRect().top > window.innerHeight * 0.82) watch.observe(paper);
+    return () => watch.disconnect();
+  }, []);
 
   // After a press the stamp and the sum to pay are on screen. All states have the same layout, so they can be
   // measured at once; the page only moves if they are outside what can be seen.
