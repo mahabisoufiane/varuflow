@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { SAMPLE, sampleTotals } from "@/content/sample-invoice";
 import { asLocale } from "@/lib/links";
+import { calm } from "@/components/motion/calm";
+import { below, whenSeen } from "@/components/motion/seen";
 
 const Z = '.invoice .paper[data-step="0"]';
 const NO_SCRIPT = `.invoice .step{display:none}${Z} :is(th.inv,td.inv){display:table-cell}${Z} :is(th.dlv,td.dlv,h2 .dlv,.paper-dates .dlv){display:none}`
@@ -22,12 +24,14 @@ export function SampleSheet() {
   const due = locale === "sv" ? `${amount(total)} kr` : `SEK ${amount(total)}`;
   const n = SAMPLE.number;
 
-  // The sheet comes out of the printer the first time it is seen. Until then, and without JavaScript, it is simply there.
+  // The sheet comes out of the printer when it is reached, and is then signed. Without JavaScript it is simply there.
   useEffect(() => {
     const paper = root.current!.querySelector<HTMLElement>(".paper")!;
-    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { paper.classList.add("printed"); watch.disconnect(); } }, { rootMargin: "0px 0px -18% 0px" });
-    if (paper.getBoundingClientRect().top > window.innerHeight * 0.82) watch.observe(paper);
-    return () => watch.disconnect();
+    if (calm() || !below(paper)) return;
+    const foot = paper.querySelector<HTMLElement>(".sign")!;
+    foot.setAttribute("data-wait", "");
+    const stops = [whenSeen([paper], () => paper.classList.add("printed"), 0.25), whenSeen([foot], () => { foot.removeAttribute("data-wait"); foot.setAttribute("data-run", ""); }, 0.6)];
+    return () => stops.forEach((stop) => stop());
   }, []);
 
   // After a press the stamp and the sum to pay are on screen. All states have the same layout, so they can be
@@ -36,10 +40,11 @@ export function SampleSheet() {
     setStep((step + 1) % 3);
     if (step === 2) return;
     const find = (s: string) => root.current!.querySelector(s)!.getBoundingClientRect();
-    const stamp = find(".paper-stamp"), total = find(".sums .due");
-    // Below the top bar and the button, which stays in place on narrow screens.
-    const top = 72 + find(".step").height + 16;
-    const move = stamp.top < top ? stamp.top - top : Math.max(0, Math.min(total.bottom + 12 - (document.querySelector(".consent")?.getBoundingClientRect().top ?? window.innerHeight), stamp.top - top));
+    const stamp = find(".paper-stamp"), total = find(".sums .due"), button = find(".step");
+    // With the button too, when there is room for all three.
+    const bar = 72 + 12, end = window.innerHeight - 12, all = [stamp, total, button], fits = Math.max(...all.map((r) => r.bottom)) - Math.min(...all.map((r) => r.top)) <= end - bar;
+    const top = fits ? Math.min(stamp.top, button.top) : stamp.top, bottom = fits ? Math.max(total.bottom, button.bottom) : total.bottom;
+    const move = top < bar ? top - bar : Math.max(0, Math.min(bottom - end, top - bar));
     if (move) window.scrollBy({ top: move, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
 
@@ -83,14 +88,19 @@ export function SampleSheet() {
             ))}
           </tbody>
         </table>
-        <div className="paper-stamp"><span aria-hidden="true">{t("stamp")}</span></div>
+        <div className="paper-stamp"><p className="dlv"><b>{t("remark")}</b> {t("remarkText")}</p><span aria-hidden="true">{t("stamp")}</span></div>
         <div className="paper-foot">
-          <div className="sign dlv">{["pickedBy", "packedBy", "received"].map((key) => <p key={key}>{t(key)}</p>)}</div>
+          <div className="sign dlv">{SAMPLE.signed.map((who, i) => (
+            <div key={who.role} style={{ "--i": i } as React.CSSProperties}>
+              <svg viewBox="0 0 150 44" aria-hidden="true">{who.pen.map((d) => <path key={d} d={d} pathLength={1} />)}</svg>
+              <p>{t(who.role)} <b>{who.name}</b><span>{who.time}</span></p>
+            </div>
+          ))}</div>
           <div className="inv">
             <dl className="sums">
               <div><dt>{t("net")}</dt><dd>{amount(net)}</dd></div>
               {vat.map((v) => <div key={v.rate}><dt>{t("vatAt", { rate: v.rate })}</dt><dd>{amount(v.amount)}</dd></div>)}
-              <div className="due"><dt>{t("toPay")}</dt><dd>{due}</dd></div>
+              <div className="due"><dt>{t(step === 2 ? "paidSum" : "toPay")}</dt><dd>{due}</dd></div>
               <div className="ocr"><dt>OCR</dt><dd>{SAMPLE.ocr}</dd></div>
             </dl>
             <p className="seller">{t("seller", { name: SAMPLE.seller, vatNumber: SAMPLE.vatNumber })}</p>

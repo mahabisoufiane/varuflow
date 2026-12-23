@@ -32,7 +32,7 @@ export const retail: Solution = {
     },
   ],
   compliance: {
-    sv: "Personuppgifter krypteras i vila och under överföring, och din data kan exporteras när som helst — som allt annat i Varuflow.",
-    en: "Personal data is encrypted at rest and in transit, and your data can be exported at any time — like everything else in Varuflow.",
+    sv: "Dina kunders e-post, telefonnummer och adresser krypteras i databasen, och du kan exportera din data när du vill.",
+    en: "Your customers’ email, phone numbers and addresses are encrypted in the database, and you can export your data whenever you want.",
   },
 };

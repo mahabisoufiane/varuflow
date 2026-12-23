@@ -14,7 +14,7 @@ export function PriceList({ locale, yearly = false, level: Name = "h2" }: { loca
     ["seats", (x) => count(x.limits.maxSeats)],
     ["invoices", (x) => count(x.limits.maxInvoicesPerMonth)],
     ["fortnoxIntegration", (x) => has(x.flags.fortnoxIntegration)],
-    ["mobileApp", (x) => has(x.flags.mobileApp)],
+    ["mobileApp", (x) => (x.flags.mobileApp ? t("table.coming") : has(false))],
     ["apiAccess", (x) => has(x.flags.apiAccess)],
   ];
   return (

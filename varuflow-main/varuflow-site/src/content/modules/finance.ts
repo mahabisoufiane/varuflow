@@ -9,7 +9,7 @@ export const finance: Module = {
     en: "Incoming payments, overdue invoices and forecast in one view — no spreadsheets.",
   },
   valueProp: {
-    sv: "Vet alltid var pengarna är. Inbetalningar, utestående fakturor och prognos i en vy som uppdaterar sig själv.",
+    sv: "Ha alltid koll på pengarna. Inbetalningar, utestående fakturor och prognos i en vy som uppdaterar sig själv.",
     en: "Always know where the money is. Incoming payments, outstanding invoices and forecast in one self-updating view.",
   },
   capabilities: [

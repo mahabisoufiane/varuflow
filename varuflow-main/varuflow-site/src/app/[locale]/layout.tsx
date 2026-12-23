@@ -8,7 +8,6 @@ import { MODULES } from "@/content/modules";
 import { SOLUTIONS } from "@/content/solutions";
 import { asLocale } from "@/lib/links";
 import { SITE_URL } from "@/lib/seo";
-import { ConsentGate } from "@/components/site/ConsentGate";
 import { Header } from "@/components/site/Header";
 import { Alive } from "@/components/motion/Alive";
 import { Footer } from "@/components/site/Footer";
@@ -55,7 +54,6 @@ export default async function LocaleLayout({
     nav: all.nav,
     pricingPage: all.pricingPage,
     demo: all.demo,
-    consent: all.consent,
     sheet: all.sheet,
     film: all.film,
   } as unknown as Messages;
@@ -70,7 +68,6 @@ export default async function LocaleLayout({
           />
           <main id="content">{children}</main>
           <Footer />
-          <ConsentGate />
           <Alive />
         </NextIntlClientProvider>
       </body>

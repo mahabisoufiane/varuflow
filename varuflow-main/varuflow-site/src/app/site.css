@@ -96,8 +96,8 @@ dialog { padding: 0; border: 0; color: inherit; }
 /* ── Delivery note, invoice, paid ── */
 .invoice { display: flex; flex-direction: column; gap: 20px; }
 .invoice .step { width: calc(100% - 8px); }
-/* On one column the button stays under the top bar while the sheet is read. */
-@media (max-width: 959px) { .invoice .step { position: sticky; z-index: 2; top: calc(var(--bar) + 8px); box-shadow: 0 6px 20px #0d103366; } }
+/* On one column the button comes where the reading of the sheet ends, close to the sum and the stamp, and never lies over it. */
+@media (max-width: 959px) { .invoice .step { order: 2; margin-top: 4px; } }
 .invoice .paper { font-size: .95rem; font-variant-numeric: tabular-nums; }
 .paper-head { display: flex; justify-content: space-between; align-items: end; gap: 8px; }
 .paper-head h2 { font: 700 min(40px, 7.9cqi)/1 var(--font-number); white-space: nowrap; }
@@ -119,13 +119,22 @@ dialog { padding: 0; border: 0; color: inherit; }
 .paper tbody th { font-size: .95rem; font-weight: 400; white-space: normal; }
 .paper small { display: block; color: var(--color-mute); font-size: .85rem; }
 .tick { color: #3a45f5; font-weight: 700; font-size: 1.2rem; line-height: 1; }
-.paper-stamp { display: flex; align-items: center; justify-content: center; height: 78px; }
-.paper-stamp span { padding: 2px 14px; border: 4px solid; color: #d8330f; font: 700 min(40px, 11cqi)/1.1 var(--font-number); transform: rotate(-7deg) scale(1.5); opacity: 0; transition: transform .16s ease-in, opacity .12s; }
+.paper-stamp { display: grid; place-items: center; height: 78px; }
+.paper-stamp p { grid-area: 1 / 1; justify-self: start; font-size: .9rem; } .paper-stamp p b { display: block; }
+.paper-stamp span { grid-area: 1 / 1; padding: 2px 14px; border: 4px solid; color: #d8330f; font: 700 min(40px, 11cqi)/1.1 var(--font-number); transform: rotate(-7deg) scale(1.5); opacity: 0; transition: transform .16s ease-in, opacity .12s; }
 .paper[data-step="2"] .paper-stamp span { transform: rotate(-7deg); opacity: .9; }
 .paper-foot { display: grid; }
 .paper-foot > * { grid-area: 1 / 1; min-width: 0; }
-.paper-foot .sign { display: grid; align-content: space-evenly; gap: 24px; width: 70%; }
-.sign p { padding-top: 6px; border-top: 1.5px solid var(--color-ink); color: var(--color-mute); font-size: .9rem; }
+.paper-foot .sign { display: grid; align-content: space-between; gap: 6px; }
+.sign svg { display: block; width: 158px; height: 46px; margin: 0 0 -9px 8px; overflow: visible; }
+.sign path { fill: none; stroke: #2637c9; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.sign p { display: flex; flex-wrap: wrap; gap: 0 .35em; padding-top: 5px; border-top: 1.5px solid var(--color-ink); color: var(--color-mute); font-size: .9rem; }
+.sign p b { color: var(--color-ink); } .sign p span { margin-left: auto; }
+/* Signed one after the other, once they are on screen. */
+.sign[data-wait] path { stroke-dashoffset: 1; stroke-opacity: 0; }
+.sign[data-run] path { animation: pen .5s calc(var(--i) * .95s + .3s) ease-in-out backwards; }
+.sign[data-run] path:nth-child(2) { animation-duration: .55s; animation-delay: calc(var(--i) * .95s + .7s); } .sign[data-run] path:nth-child(n+3) { animation-duration: .3s; animation-delay: calc(var(--i) * .95s + 1.1s); }
+@keyframes pen { 0% { stroke-dashoffset: 1; stroke-opacity: 0; } 1% { stroke-opacity: 1; } 100% { stroke-dashoffset: 0; stroke-opacity: 1; } }
 .sums > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; padding: 2px 0; }
 .sums dd { margin-left: auto; white-space: nowrap; }
 .sums .due { align-items: baseline; margin-top: 6px; padding-top: 10px; border-top: 4px solid var(--color-navy); }
@@ -136,7 +145,7 @@ dialog { padding: 0; border: 0; color: inherit; }
 .paper[data-step="0"] :is(th.inv, td.inv, h2 .inv, .paper-dates .inv) { display: none; }
 .paper[data-step="0"] :is(small.inv, .paper-foot > .inv) { visibility: hidden; }
 .paper:not([data-step="0"]) :is(th.dlv, td.dlv, h2 .dlv, .paper-dates .dlv) { display: none; }
-.paper:not([data-step="0"]) .paper-foot > .dlv { visibility: hidden; }
+.paper:not([data-step="0"]) :is(.paper-foot > .dlv, .paper-stamp > .dlv) { visibility: hidden; }
 
 /* The sheet is printed when it is first seen; a press writes the invoice line by line; the stamp hits the paper. */
 .printed { animation: feed 1.1s steps(22) backwards; }
@@ -254,6 +263,7 @@ dialog { padding: 0; border: 0; color: inherit; }
 .ui-chart { display: block; width: 100%; height: auto; }
 .s-draw { stroke-dasharray: 1; } .ui-chart [class^="s-"] { transform-box: fill-box; }
 .scene[data-run] :is(.s-row, .s-pop, .s-grow, .s-up, .s-draw, .s-wipe) { animation: s-row .5s calc(var(--at, 0) * 1s) cubic-bezier(.2, .8, .3, 1) backwards; }
+.scene[data-wait] :is(.s-row, .s-pop, .s-grow, .s-up, .s-draw, .s-wipe) { opacity: 0; }
 .scene[data-run] .s-pop { animation-name: s-pop; transform-origin: 0 50%; } .scene[data-run] circle.s-pop { transform-origin: center; }
 .scene[data-run] .s-grow { animation-name: s-grow; animation-duration: .8s; transform-origin: 0 50%; } .scene[data-run] .s-up { animation-name: s-up; animation-duration: .7s; transform-origin: 50% 100%; }
 .scene[data-run] .s-draw { animation-name: s-draw; animation-duration: .9s; animation-timing-function: ease-in-out; } .scene[data-run] .s-wipe { animation-name: s-wipe; animation-duration: .8s; animation-timing-function: linear; }
@@ -351,8 +361,18 @@ dialog { padding: 0; border: 0; color: inherit; }
 .pains article > div:first-child p { margin-top: 10px; color: var(--color-mute); }
 .pains > .fine { margin-top: 32px; color: var(--color-mute); }
 @media (min-width: 800px) { .pains article { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
-.legal { min-height: 60svh; }
+.legal { display: grid; gap: clamp(28px, 4vw, 56px); }
 .legal .head { justify-items: start; }
+.legal-date { margin: 0; color: var(--color-mute); }
+.legal-state { max-width: 44rem; margin: 0; padding: 16px 20px; border-radius: 16px; background: #ffeeb8; color: var(--color-ink); }
+.legal-text { display: grid; gap: 36px; max-width: 44rem; }
+.legal-text h2 { margin: 0 0 10px; color: var(--color-navy); font: 700 clamp(1.4rem, 2vw, 1.8rem)/1.15 var(--font-number); letter-spacing: -.02em; }
+.legal-text p { margin: 0 0 12px; } .legal-text :is(p, ul, dl):last-child { margin-bottom: 0; }
+.legal-text ul { display: grid; gap: 8px; margin: 0 0 12px; padding-left: 1.2em; } .legal-text li::marker { color: var(--color-cobalt); }
+.legal-text dl { margin: 0 0 12px; border-top: 2px solid var(--color-navy); }
+.legal-text dl div { display: grid; gap: 2px 24px; padding: 12px 0; border-bottom: 1px solid var(--color-line); } .legal-text dt { font-weight: 700; } .legal-text dd { margin: 0; color: var(--color-mute); }
+@media (min-width: 700px) { .legal-text dl div { grid-template-columns: 1fr 2fr; } }
+.legal-text a { display: inline-block; padding-block: 10px; margin-block: -10px; color: var(--color-cobalt); font-weight: 700; text-underline-offset: 4px; }
 
 /* ── End of a page ── */
 .end { display: grid; gap: 24px; justify-items: start; padding: clamp(64px, 9vw, 128px) var(--edge); background: var(--color-navy); color: #fff; }
@@ -397,9 +417,6 @@ dialog { padding: 0; border: 0; color: inherit; }
 .close { position: absolute; z-index: 1; top: 18px; right: 18px; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: var(--color-ice); color: var(--color-navy); cursor: pointer; transition: background-color .2s, rotate .3s; } .close:hover { background: #d6ddff; rotate: 90deg; }
 .close svg { width: 18px; } .close path { stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
 @media (max-width: 599px) { .demo-dialog { width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; max-height: calc(100dvh - 20px); } @keyframes sheet-in { from { transform: translateY(100%); } } }
-.consent { position: fixed; z-index: 45; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; max-width: 700px; padding: 10px 10px 10px 18px; background: var(--color-paper); border-radius: 20px; box-shadow: 0 12px 44px #0d103340; font-size: .9rem; line-height: 1.35; animation: arrive .4s cubic-bezier(.2, .8, .3, 1); }
-.consent p { flex: 1; margin: 0; } .consent .button { flex: none; min-height: 44px; padding: 0 16px; font-size: .92rem; }
-@media (max-width: 480px) { .consent { flex-wrap: wrap; padding: 12px 14px; } .consent p { flex-basis: 100%; } .consent .button { flex: 1; justify-content: center; } }
 
 /* ── Foot ── */
 .foot { padding: clamp(56px, 7vw, 96px) var(--edge) 28px; background: var(--color-navy-deep); color: var(--color-mist); }
@@ -449,20 +466,22 @@ main { transition: opacity .16s ease-in, transform .16s ease-in; } .leaving main
 .ledger a::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--edge) * -1); background: var(--world, var(--color-mint)); transform: scaleY(0); transform-origin: bottom; transition: transform .35s cubic-bezier(.3, .7, .2, 1); }
 .ledger a:active::before { transform: none; } @media (hover: hover) { .ledger a:hover::before { transform: none; } .ledger a:hover { padding-left: 16px; } .ledger a:hover p { color: var(--color-ink); } }
 .ledger a:hover h3 { text-decoration: none; }
-.ledger[data-run] li { animation: deal .6s cubic-bezier(.2, .8, .3, 1) backwards; }
-.ledger[data-run] li:nth-child(2) { animation-delay: .07s; } .ledger[data-run] li:nth-child(3) { animation-delay: .14s; } .ledger[data-run] li:nth-child(4) { animation-delay: .21s; } .ledger[data-run] li:nth-child(n+5) { animation-delay: .28s; }
+.ledger li[data-run] { animation: deal .6s cubic-bezier(.2, .8, .3, 1) backwards; }
 @keyframes deal { from { transform: translateX(-60px) rotate(-1.6deg); } }
 .pains article[data-run] > div { animation: deal .7s cubic-bezier(.2, .8, .3, 1) backwards; } .pains article[data-run] > div:last-child { animation-name: deal-right; animation-delay: .12s; }
 @keyframes deal-right { from { transform: translateX(46px) rotate(1.2deg); } }
 .section.pains { overflow-x: clip; } .section:has(.ledger) { overflow-x: clip; }
-.does[data-run] article { animation: write .7s ease-out backwards; } .does[data-run] article:nth-of-type(2) { animation-delay: .25s; } .does[data-run] article:nth-of-type(3) { animation-delay: .5s; }
-.plans[data-run] .stack g { animation: s-drop .6s calc(var(--i) * .11s) linear backwards; }
-.plans[data-run] .plan dl div { animation: write .5s ease-out backwards; } .plans[data-run] .plan:nth-child(3) dl div { animation-delay: .12s; } .plans[data-run] .plan:nth-child(4) dl div { animation-delay: .24s; }
+.does article[data-run] { animation: write .7s ease-out backwards; }
+/* A plan's cartons are not there until the plan is; then they land and the lines are written. */
+.plan[data-wait] .stack g { opacity: 0; }
+.plan[data-run] .stack g { animation: s-drop .6s calc(var(--i) * .13s + .1s) linear backwards; }
+.plan dl div[data-run] { animation: write .5s ease-out backwards; }
+@media (min-width: 1101px) { .plan[data-run]:nth-child(3) .stack g { animation-delay: calc(var(--i) * .13s + .35s); } .plan[data-run]:nth-child(4) .stack g { animation-delay: calc(var(--i) * .13s + .8s); } }
 .compare tr[data-run] .yes::before { display: inline-block; animation: tick .35s .15s ease-out backwards; }
 .compare tr[data-run] td:nth-child(3) .yes::before { animation-delay: .25s; } .compare tr[data-run] td:nth-child(4) .yes::before { animation-delay: .35s; }
 .faq { interpolate-size: allow-keywords; } .faq details::details-content { block-size: 0; overflow: clip; transition: block-size .4s cubic-bezier(.3, .7, .2, 1), content-visibility .4s allow-discrete; } .faq details[open]::details-content { block-size: auto; }
 .faq summary::after { transition: transform .4s cubic-bezier(.3, 1.6, .5, 1); } .faq summary { transition: padding .3s; } @media (hover: hover) { .faq summary:hover { padding-left: 14px; color: var(--color-cobalt); } }
-.faq[data-run] details { animation: deal .6s cubic-bezier(.2, .8, .3, 1) backwards; } .faq[data-run] details:nth-child(2) { animation-delay: .07s; } .faq[data-run] details:nth-child(3) { animation-delay: .14s; } .faq[data-run] details:nth-child(n+4) { animation-delay: .21s; }
+.faq details[data-run] { animation: deal .6s cubic-bezier(.2, .8, .3, 1) backwards; }
 .section.faq { overflow-x: clip; }
 
 /* ── The belt ── */

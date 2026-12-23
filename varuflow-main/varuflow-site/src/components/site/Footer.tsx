@@ -23,6 +23,7 @@ export function Footer() {
           <li><Link href="/demo">{nav("demo")}</Link></li>
           <li><Link href="/legal/privacy">{legal("privacyTitle")}</Link></li>
           <li><Link href="/legal/terms">{legal("termsTitle")}</Link></li>
+          <li><Link href="/legal/cookies">{legal("cookiesTitle")}</Link></li>
         </ul>
       </div>
       <p className="foot-small">© {new Date().getFullYear()} Varuflow. {t("copyright")}</p>

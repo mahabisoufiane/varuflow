@@ -109,7 +109,7 @@ export default async function PricingPage({
             <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{t("table.feature")}</th>{TIERS.map((tier) => <th role="columnheader" key={tier.id} scope="col">{t(`tierNames.${tier.id}`)}</th>)}</tr></thead>
             {rows(t("table.usage"), LIMIT_ROWS.map(({ key, value }) => ({ name: t(`table.${key}`), repeated: key !== "customers", cell: value })))}
             {rows(t("table.modules"), MODULES.map((m) => ({ name: m.name[loc], cell: (tier) => included(tierIncludesModule(tier.id as TierId, m.gate)) })))}
-            {rows(t("table.platform"), FLAG_ROWS.map((flag) => ({ name: t(`table.${flag}`), cell: (tier) => included(tier.flags[flag]) })))}
+            {rows(t("table.platform"), FLAG_ROWS.map((flag) => ({ name: t(`table.${flag}`), cell: (tier) => (flag === "mobileApp" && tier.flags.mobileApp ? t("table.coming") : included(tier.flags[flag])) })))}
           </table>
         </div>
       </section>

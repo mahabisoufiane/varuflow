@@ -82,13 +82,14 @@
       "unlimited": "Obegränsat",
       "included": "Ingår",
       "notIncluded": "Ingår ej",
-      "price": "Pris per månad"
+      "price": "Pris per månad",
+      "coming": "På väg"
     },
     "billing": {
       "monthly": "Månadsvis",
       "yearly": "Årsvis",
       "billedMonthly": "vid månadsbetalning",
-      "billedYearly": "per månad vid årsbetalning",
+      "billedYearly": "vid årsbetalning",
       "annualTotal": "{price} faktureras en gång per år"
     },
     "faq": {
@@ -96,7 +97,7 @@
       "q1": "Hur lång är provperioden?",
       "a1": "14 dagar med full tillgång till alla moduler. Inget betalkort behövs, och provperioden avslutas automatiskt om du inte väljer en plan.",
       "q2": "Var lagras vår data?",
-      "a2": "Autentisering och fillagring ligger i Stockholm. Fullständig dokumentation om datalagring publiceras tillsammans med integritetspolicyn.",
+      "a2": "Inloggning och filer ligger i Stockholm. Integritetspolicyn räknar upp alla leverantörer vi använder och vad de gör.",
       "q3": "Kan vi säga upp när som helst?",
       "a3": "Ja. Månadsplaner har ingen bindningstid och kan sägas upp när som helst. Du kan exportera all din data när du vill — den är din.",
       "q4": "Får vi hjälp att flytta från vårt nuvarande system?",
@@ -114,7 +115,7 @@
     "capabilities": "Det här gör modulen",
     "screenshotAlt": "Produktvy",
     "worksWith": "Fungerar bra med",
-    "ctaTitle": "Prova {module} gratis i 14 dagar",
+    "ctaTitle": "Prova gratis i 14 dagar",
     "ctaSub": "Alla moduler ingår i provperioden. Inget betalkort behövs.",
     "cta": "Starta gratis provperiod"
   },
@@ -164,17 +165,13 @@
       "wrong": "Välj hur många ni är"
     }
   },
-  "consent": {
-    "text": "Får vi räkna besök anonymt? Inga spårningskakor utan ditt ja.",
-    "accept": "Godkänn",
-    "decline": "Avböj",
-    "label": "Kakor"
-  },
   "legal": {
     "privacyTitle": "Integritetspolicy",
     "termsTitle": "Användarvillkor",
-    "underReview": "Det här dokumentet är under juridisk granskning och publiceras här inom kort. Under tiden är du välkommen att kontakta oss med frågor om personuppgifter eller villkor.",
-    "backHome": "Tillbaka till startsidan"
+    "cookiesTitle": "Kakor",
+    "updated": "Uppdaterad {date}",
+    "draft": "Utkast. Texten ska godkännas av Varuflow innan tjänsten säljs. Företagets namn, organisationsnummer, adress och e-post läggs till då.",
+    "ask": "Frågor? Skriv till oss"
   },
   "sheet": {
     "label": "Exempel: följesedel och faktura",
@@ -203,7 +200,10 @@
     "isInvoice": "Ordern är nu faktura {n}. Att betala {total}.",
     "isPaid": "Faktura {n} är markerad som betald.",
     "pickedBy": "Plockat av",
-    "packedBy": "Packat av"
+    "packedBy": "Packat av",
+    "remark": "Anmärkning",
+    "remarkText": "2 kollin, ställda vid varuintaget",
+    "paidSum": "Betalt"
   },
   "film": {
     "label": "Film: kartonger skannas, staplas på en pall och fakturan skrivs.",

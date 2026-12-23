@@ -4,7 +4,7 @@ import { chromium, firefox, webkit } from "playwright";
 
 const base = process.env.BASE ?? "http://localhost:3000";
 const MODULES = ["inventory", "invoicing", "finance", "pos", "ai", "analytics"], SOLUTIONS = ["wholesale", "retail", "restaurants"];
-const PATHS = ["", "/pricing", "/demo", "/legal/terms", "/legal/privacy", ...MODULES.map((m) => "/modules/" + m), ...SOLUTIONS.map((s) => "/solutions/" + s)];
+const PATHS = ["", "/pricing", "/demo", "/legal/terms", "/legal/privacy", "/legal/cookies", ...MODULES.map((m) => "/modules/" + m), ...SOLUTIONS.map((s) => "/solutions/" + s)];
 
 const name = process.env.BROWSER ?? "chromium";
 
@@ -89,6 +89,17 @@ const name = process.env.BROWSER ?? "chromium";
     await page.context().close();
   }
   console.log("delivery note, invoice, paid: passed");
+
+  // On a phone each price starts when it is reached, the note is signed by people, and nothing lies over it.
+  {
+    const page = await visit({ viewport: { width: 393, height: 728 } }); await page.goto(base + "/en"); await page.waitForLoadState("networkidle");
+    assert.deepEqual(await page.locator(".sign b").allInnerTexts(), ["Sara Lind", "Omar Haddad", "Johan Berg"]);
+    const crawl = (sel, part) => page.evaluate(async ([q, k]) => { const goal = document.querySelector(q).getBoundingClientRect().top + scrollY - innerHeight * k; for (let y = scrollY; y < goal; y += 30) { scrollTo(0, y); await new Promise(requestAnimationFrame); } }, [sel, part]);
+    await crawl(".paper-who", 0.3); await page.waitForTimeout(1400); const cover = await page.evaluate(() => { const r = document.querySelector(".paper-who").getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest(".paper"); }); assert(cover, "something lies over the delivery note");
+    const state = () => page.evaluate(() => [...document.querySelectorAll(".plan")].map((e) => e.hasAttribute("data-run")));
+    await crawl(".plan", 0.4); await page.waitForTimeout(100); assert.deepEqual(await state(), [true, false, false], "a price moved before it was reached");
+    await crawl('.plan[data-plan="enterprise"]', 0.3); await page.waitForTimeout(100); assert.deepEqual(await state(), [true, true, true]); await page.context().close();
+  }
 
   // A short phone, scrolled so the sum is out of sight: a press brings the stamp and the sum on screen.
   {

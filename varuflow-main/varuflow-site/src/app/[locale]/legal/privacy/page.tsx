@@ -1,44 +1,25 @@
-import { Words } from "@/components/motion/Words";
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Link } from "@/i18n/navigation";
+import { LegalText } from "@/components/site/LegalText";
+import { COMPANY } from "@/content/company";
+import { LEGAL } from "@/content/legal";
+import { asLocale } from "@/lib/links";
 import { pageMetadata } from "@/lib/seo";
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}): Promise<Metadata> {
+type Props = { params: Promise<{ locale: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "legal" });
   return {
-    ...pageMetadata({
-      locale,
-      path: "/legal/privacy",
-      title: t("privacyTitle"),
-      description: t("underReview"),
-    }),
-    // Placeholder copy — keep out of the index until legal review lands.
-    robots: { index: false, follow: true },
+    ...pageMetadata({ locale, path: "/legal/privacy", title: t("privacyTitle"), description: LEGAL.privacy.lead[asLocale(locale)] }),
+    // Drafts stay out of search engines.
+    ...(COMPANY?.approved ? {} : { robots: { index: false, follow: true } }),
   };
 }
 
-export default async function LegalPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
+export default async function Page({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations("legal");
-
-  return (
-    <section className="section plain legal">
-      <div className="head">
-        <h1 className="giant"><Words>{t("privacyTitle")}</Words></h1>
-        <p className="lead">{t("underReview")}</p>
-        <Link href="/" className="more">{t("backHome")}</Link>
-      </div>
-    </section>
-  );
+  return <LegalText page="privacy" locale={asLocale(locale)} />;
 }

@@ -5,12 +5,12 @@ export const pos: Module = {
   gate: "pos",
   name: { sv: "Kassa (POS)", en: "Point of sale" },
   description: {
-    sv: "Fullskärmskassa med streckkodsskanner, Swish, kort och kontant — kopplad direkt till lagret.",
-    en: "Full-screen register with barcode scanning, Swish, card and cash — wired straight into inventory.",
+    sv: "Kassa i helskärm med streckkodsskanner, kopplad direkt till lagret. Du väljer Swish, kort eller kontant.",
+    en: "A full-screen till with barcode scanning, tied straight to your stock. You choose Swish, card or cash.",
   },
   valueProp: {
-    sv: "En kassa som kan din butik. Skanna, ta betalt med Swish, kort eller kontant — och lagret räknas ner i samma sekund.",
-    en: "A register that knows your store. Scan, take payment by Swish, card or cash — and stock counts down the same second.",
+    sv: "En kassa som kan din butik. Skanna, välj hur kunden betalar, och lagret räknas ner i samma sekund.",
+    en: "A till that knows your store. Scan, choose how the customer pays, and stock counts down the same second.",
   },
   capabilities: [
     {
@@ -19,11 +19,15 @@ export const pos: Module = {
     },
     {
       title: { sv: "Swish, kort och kontant", en: "Swish, card and cash" },
-      description: { sv: "Alla betalsätt svenska kunder förväntar sig, med växelräkning och kvitto som PDF.", en: "Every payment method Swedish customers expect, with change counting and PDF receipts." },
+      description: { sv: "Swish och kort tar du i din egen app eller terminal, och kassan noterar hur kunden betalade. Växel räknas ut och kvittot blir en PDF.", en: "You take Swish and card in your own app or terminal, and the till notes how the customer paid. Change is worked out and the receipt is a PDF." },
     },
     {
       title: { sv: "Z-rapporter och återköp", en: "Z-reports and refunds" },
       description: { sv: "Dagsavslut med Z-rapport, och återköp som återför lagret till rätt lagerställe.", en: "End-of-day Z-reports, and refunds that restore stock to the right warehouse." },
+    },
+    {
+      title: { sv: "Inte ett certifierat kassaregister", en: "Not a certified cash register" },
+      description: { sv: "Säljer du mot kontant betalning eller kort till privatpersoner behöver du ofta ett certifierat kassaregister med kontrollenhet. Det är Varuflow inte. Fråga Skatteverket vad som gäller dig.", en: "If you sell to private persons for cash or card in Sweden, you often need a certified cash register with a control unit. Varuflow is not one. Ask the Swedish Tax Agency what applies to you." },
     },
   ],
   related: ["inventory", "finance"],

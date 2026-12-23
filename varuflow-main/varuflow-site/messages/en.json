@@ -82,13 +82,14 @@
       "unlimited": "Unlimited",
       "included": "Included",
       "notIncluded": "Not included",
-      "price": "Price a month"
+      "price": "Price a month",
+      "coming": "Coming"
     },
     "billing": {
       "monthly": "Monthly",
       "yearly": "Yearly",
       "billedMonthly": "billed monthly",
-      "billedYearly": "per month, billed yearly",
+      "billedYearly": "billed yearly",
       "annualTotal": "{price} invoiced once per year"
     },
     "faq": {
@@ -96,7 +97,7 @@
       "q1": "How long is the trial?",
       "a1": "14 days with full access to every module. No credit card required, and the trial ends automatically unless you pick a plan.",
       "q2": "Where is our data hosted?",
-      "a2": "Authentication and file storage are hosted in Stockholm. Full data-residency documentation will be published together with the privacy policy.",
+      "a2": "Login and files are kept in Stockholm. The privacy policy lists every supplier we use and what they do.",
       "q3": "Can we cancel anytime?",
       "a3": "Yes. Monthly plans have no lock-in and can be cancelled at any time. You can export all of your data whenever you want — it is yours.",
       "q4": "Do we get help migrating from our current system?",
@@ -114,7 +115,7 @@
     "capabilities": "What this module does",
     "screenshotAlt": "Product view",
     "worksWith": "Works well with",
-    "ctaTitle": "Try {module} free for 14 days",
+    "ctaTitle": "Try it free for 14 days",
     "ctaSub": "Every module is included in the trial. No credit card required.",
     "cta": "Start free trial"
   },
@@ -164,17 +165,13 @@
       "wrong": "Choose how many you are"
     }
   },
-  "consent": {
-    "text": "May we count visits anonymously? No tracking cookies without your yes.",
-    "accept": "Accept",
-    "decline": "Decline",
-    "label": "Cookies"
-  },
   "legal": {
     "privacyTitle": "Privacy policy",
     "termsTitle": "Terms of service",
-    "underReview": "This document is under legal review and will be published here shortly. In the meantime, you are welcome to contact us with any questions about personal data or terms.",
-    "backHome": "Back to the start page"
+    "cookiesTitle": "Cookies",
+    "updated": "Updated {date}",
+    "draft": "Draft. Varuflow has to approve this text before the service is sold. The company’s name, registration number, address and email are added then.",
+    "ask": "Questions? Write to us"
   },
   "sheet": {
     "label": "Example: delivery note and invoice",
@@ -203,7 +200,10 @@
     "isInvoice": "The order is now invoice {n}. To pay {total}.",
     "isPaid": "Invoice {n} is marked as paid.",
     "pickedBy": "Picked by",
-    "packedBy": "Packed by"
+    "packedBy": "Packed by",
+    "remark": "Note",
+    "remarkText": "2 parcels, left at the goods entrance",
+    "paidSum": "Paid"
   },
   "film": {
     "label": "Film: cartons are scanned and stacked on a pallet, and the invoice is written.",

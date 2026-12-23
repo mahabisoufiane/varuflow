@@ -5,8 +5,11 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { calm } from "./calm";
+import { below, whenSeen } from "./seen";
 
-const SEEN = ".large, .ledger, .plans, .pains article, .faq, .compare tbody tr, .paper.does";
+// Each one starts by itself when it is reached: the second price waits until the second price is on screen.
+const SEEN = ".large, .plan dl div, .ledger li, .pains article, .faq details, .compare tbody tr, .does article";
+const PLANS = ".plan";
 const PRESSED = ".button, .film-play, .switch button, .menu-button";
 
 export function Alive() {
@@ -19,9 +22,12 @@ export function Alive() {
       clearTimeout(away.current); away.current = 0;
       page.classList.remove("leaving"); page.classList.add("arrived"); setTimeout(() => page.classList.remove("arrived"), 420);
     }
-    const watch = new IntersectionObserver((all) => all.forEach((x) => { if (x.isIntersecting) { x.target.setAttribute("data-run", ""); watch.unobserve(x.target); } }), { rootMargin: "0px 0px -6% 0px" });
-    document.querySelectorAll(SEEN).forEach((x) => watch.observe(x));
-    return () => watch.disconnect();
+    if (calm()) return;
+    const start = (e: HTMLElement) => { e.removeAttribute("data-wait"); e.setAttribute("data-run", ""); };
+    const plans = [...document.querySelectorAll<HTMLElement>(PLANS)];
+    plans.filter(below).forEach((e) => e.setAttribute("data-wait", ""));
+    const stops = [whenSeen(document.querySelectorAll<HTMLElement>(SEEN), start, 0.35), whenSeen(plans, start, 0.45)];
+    return () => stops.forEach((stop) => stop());
   }, [path]);
 
   useEffect(() => {

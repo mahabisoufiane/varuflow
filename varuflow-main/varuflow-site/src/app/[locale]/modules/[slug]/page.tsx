@@ -91,7 +91,7 @@ export default async function ModulePage({ params }: { params: Params }) {
         <Ledger entries={related.map((r) => ({ href: `/modules/${r.slug}`, title: r.name[loc], text: r.description[loc], scene: r.slug }))} />
       </section>
 
-      <EndBand title={t("ctaTitle", { module: m.name[loc] })} text={t("ctaSub")}>
+      <EndBand title={t("ctaTitle")} text={t("ctaSub")}>
         <StartButton locale={loc} label={t("cta")} />
         <BookDemoButton label={nav("demo")} />
       </EndBand>
