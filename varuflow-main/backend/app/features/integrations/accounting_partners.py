@@ -261,7 +261,7 @@ async def admin_approve_partner(
 
         partner.status = AccountingFirmPartner.STATUS_APPROVED
         partner.approved_at = datetime.now(timezone.utc)
-        partner.approved_by_user_id = uuid.UUID(member["user_id"])
+        partner.approved_by_user_id = uuid.UUID(str(member["user_id"]))
         partner.commission_rate_pct = body.commission_rate_pct
 
         await db.flush()

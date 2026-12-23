@@ -342,8 +342,8 @@ async def create_dashboard(
 ):
     try:
         d = DashboardConfig(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             layout=[w.model_dump() for w in body.layout],
         )
@@ -366,7 +366,7 @@ async def get_dashboard(
 ):
     try:
         row = await db.get(DashboardConfig, uuid.UUID(dashboard_id))
-        if not row or str(row.org_id) != member["org_id"]:
+        if not row or row.org_id != member["org_id"]:
             raise HTTPException(404, "Dashboard not found")
         return {
             "id": _str_id(row.id),
@@ -391,7 +391,7 @@ async def update_dashboard(
 ):
     try:
         row = await db.get(DashboardConfig, uuid.UUID(dashboard_id))
-        if not row or str(row.org_id) != member["org_id"]:
+        if not row or row.org_id != member["org_id"]:
             raise HTTPException(404, "Dashboard not found")
         if body.name is not None:
             row.name = body.name
@@ -422,7 +422,7 @@ async def delete_dashboard(
 ):
     try:
         row = await db.get(DashboardConfig, uuid.UUID(dashboard_id))
-        if not row or str(row.org_id) != member["org_id"]:
+        if not row or row.org_id != member["org_id"]:
             raise HTTPException(404, "Dashboard not found")
         await db.delete(row)
         await db.commit()
@@ -585,8 +585,8 @@ async def create_report(
         # Validate config is parseable before saving
         _build_report_sql(body.config.get("source", ""), body.config, member["org_id"])
         r = CustomReport(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             description=body.description,
             config=body.config,
@@ -611,7 +611,7 @@ async def run_report(
     try:
         _require_pro(member["plan"])
         report = await db.get(CustomReport, uuid.UUID(report_id))
-        if not report or str(report.org_id) != member["org_id"]:
+        if not report or report.org_id != member["org_id"]:
             raise HTTPException(404, "Report not found")
 
         sql, params = _build_report_sql(report.config.get("source", ""), report.config, member["org_id"])
@@ -661,7 +661,7 @@ async def delete_report(
     try:
         _require_pro(member["plan"])
         r = await db.get(CustomReport, uuid.UUID(report_id))
-        if not r or str(r.org_id) != member["org_id"]:
+        if not r or r.org_id != member["org_id"]:
             raise HTTPException(404, "Report not found")
         await db.delete(r)
         await db.commit()
@@ -721,8 +721,8 @@ async def create_scheduled(
         if body.report_type not in valid_types:
             raise HTTPException(400, detail=f"Invalid report_type. Choose from: {valid_types}")
         s = ScheduledReport(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             report_type=body.report_type,
             custom_report_id=uuid.UUID(body.custom_report_id) if body.custom_report_id else None,
@@ -752,7 +752,7 @@ async def update_scheduled(
     try:
         _require_pro(member["plan"])
         s = await db.get(ScheduledReport, uuid.UUID(scheduled_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scheduled report not found")
         if body.name is not None:
             s.name = body.name
@@ -783,7 +783,7 @@ async def delete_scheduled(
     try:
         _require_pro(member["plan"])
         s = await db.get(ScheduledReport, uuid.UUID(scheduled_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scheduled report not found")
         await db.delete(s)
         await db.commit()

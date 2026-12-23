@@ -179,8 +179,8 @@ async def create_goal(
 ):
     try:
         g = KpiGoal(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             metric_key=body.metric_key,
             target_value=Decimal(str(body.target_value)),
@@ -209,7 +209,7 @@ async def update_goal(
 ):
     try:
         g = await db.get(KpiGoal, uuid.UUID(goal_id))
-        if not g or str(g.org_id) != member["org_id"]:
+        if not g or g.org_id != member["org_id"]:
             raise HTTPException(404, "Goal not found")
         if body.name is not None:
             g.name = body.name
@@ -241,7 +241,7 @@ async def delete_goal(
 ):
     try:
         g = await db.get(KpiGoal, uuid.UUID(goal_id))
-        if not g or str(g.org_id) != member["org_id"]:
+        if not g or g.org_id != member["org_id"]:
             raise HTTPException(404, "Goal not found")
         await db.delete(g)
         await db.commit()

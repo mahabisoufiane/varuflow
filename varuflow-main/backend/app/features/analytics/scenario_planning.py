@@ -177,8 +177,8 @@ async def create_scenario(
     try:
         _require_pro(member["plan"])
         s = Scenario(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             description=body.description,
             horizon_months=min(max(body.horizon_months, 1), 12),
@@ -208,7 +208,7 @@ async def update_scenario(
     try:
         _require_pro(member["plan"])
         s = await db.get(Scenario, uuid.UUID(scenario_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scenario not found")
         if body.name is not None:
             s.name = body.name
@@ -240,7 +240,7 @@ async def delete_scenario(
     try:
         _require_pro(member["plan"])
         s = await db.get(Scenario, uuid.UUID(scenario_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scenario not found")
         await db.delete(s)
         await db.commit()
@@ -261,7 +261,7 @@ async def run_scenario(
     try:
         _require_pro(member["plan"])
         s = await db.get(Scenario, uuid.UUID(scenario_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scenario not found")
 
         org_id = member["org_id"]

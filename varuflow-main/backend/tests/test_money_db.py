@@ -65,7 +65,7 @@ class Shop:
         return await self.ok("POST", f"/api/credit-notes/{note['id']}/issue")
 
     async def boxes(self) -> dict[str, D]:
-        out = await self.ok("GET", f"/api/accounting/vat-return?country=SE&from_date={TODAY}&to_date={TODAY}")
+        out = await self.ok("GET", f"/api/accounting/vat-return?country=SE&from={TODAY}&to={TODAY}")
         return {b["label"]: D(str(b["amount"])) for b in out["boxes"]}
 
 
@@ -213,12 +213,35 @@ async def test_report_builder_takes_every_field(shop, source):
         assert sum(D(str(r["sum_outstanding_amount"])) for r in out["rows"]) == 2250
 
 
+async def test_what_is_saved_can_be_opened_changed_and_deleted(shop):
+    """The company id was compared as text with a UUID: every saved item was "not found"."""
+    month = {"period_label": "2026", "period_start": "2026-01-01", "period_end": "2026-12-31"}
+    config = {"source": "products", "group_by": ["unit"], "aggregates": [], "filters": []}
+    for url, body, change in (
+        ("/api/bi/dashboards", {"name": "A", "layout": []}, {"name": "B"}),
+        ("/api/bi/reports", {"name": "A", "config": config}, None),
+        ("/api/ceo/goals", {"name": "A", "metric_key": "revenue_total", "target_value": 10, **month}, {"name": "B"}),
+        ("/api/ceo/scenarios", {"name": "A"}, {"name": "B"}),
+    ):
+        made = await shop.client.post(url, json=body)
+        assert made.status_code in (200, 201), f"{url}: {made.text}"
+        one = f"{url}/{made.json()['id']}"
+        if change:
+            await shop.ok("PATCH", one, json=change)
+        if url.endswith("reports"):
+            assert (await shop.ok("POST", f"{one}/run", json={}))["total"] == 1
+        if url.endswith("scenarios"):
+            await shop.ok("POST", f"{one}/run", json={})
+        res = await shop.client.delete(one)
+        assert res.status_code in (200, 204), f"{one}: {res.text}"
+
+
 async def test_goals_scenarios_and_churn(shop):
     from app.features.analytics.kpi_goals import METRIC_KEYS, _compute_progress
     from app.features.analytics.scenario_planning import _base_forecast
 
     await _year(shop)
-    period = (shop.db, str(shop.org.id))
+    period = (shop.db, shop.org.id)
     got = {k: await _compute_progress(*period, k, TODAY - timedelta(days=60), local_today()) for k in METRIC_KEYS}
     assert got == {
         "revenue_total": 5000, "revenue_collected": 2750, "new_customers": 1, "gross_margin_pct": 40,
