@@ -311,3 +311,23 @@ async def test_an_import_over_the_limit_can_be_run_again(shop):
     res = await shop.client.post(f"/api/data-import/jobs/{job.id}/execute", files={"file": ("c.csv", many)})
     assert res.status_code == 403, res.text
     assert await shop.db.scalar(select(ImportJob.status).where(ImportJob.id == job.id)) == "mapped"
+
+
+async def test_a_return_makes_a_credit_note_and_puts_the_goods_back(shop):
+    from app.features.bookings.model_after_sales import ReturnRequest
+    from app.features.inventory.models import StockLevel, Warehouse
+    from app.features.invoicing.credit_note import CreditNote
+
+    warehouse = Warehouse(org_id=shop.org.id, name="Lager")
+    shop.db.add(warehouse)
+    await shop.db.flush()
+    level = StockLevel(org_id=shop.org.id, product_id=shop.product.id, warehouse_id=warehouse.id, quantity=3)
+    inv = await shop.invoice("1000")
+    request = ReturnRequest(org_id=shop.org.id, customer_id=shop.customer.id, invoice_id=inv.id, product_id=shop.product.id,
+                            quantity=2, reason="damaged", status="pending")
+    shop.db.add_all([level, request])
+    await shop.db.commit()
+    out = await shop.ok("POST", f"/api/after-sales/returns/{request.id}/approve", json={"refund_amount": 250})
+    note = await shop.db.get(CreditNote, uuid.UUID(out["credit_note_id"]))
+    assert (note.subtotal, note.tax_total, note.total) == (200, 50, 250)
+    assert await shop.db.scalar(select(StockLevel.quantity).where(StockLevel.id == level.id)) == 5

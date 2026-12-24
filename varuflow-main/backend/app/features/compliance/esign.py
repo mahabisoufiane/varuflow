@@ -87,7 +87,7 @@ async def _add_audit(
         actor_email=actor_email,
         actor_name=actor_name,
         ip_address=ip_address,
-        metadata=metadata,
+        audit_metadata=metadata,
     )
     db.add(entry)
 

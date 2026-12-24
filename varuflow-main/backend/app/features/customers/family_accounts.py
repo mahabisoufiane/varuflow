@@ -252,7 +252,7 @@ async def add_family_member(
             customer_id=body.customer_id,
             name=body.name,
             date_of_birth=body.date_of_birth,
-            relationship=body.relationship,
+            family_relationship=body.relationship,
         )
         db.add(member)
         await db.commit()

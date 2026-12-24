@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.features.invoicing.models import Customer, Invoice, InvoiceStatus
-from app.features.inventory.models import Product, StockLevel, StockMovement, StockMovementType as MovementType
+from app.features.inventory.models import Product, StockLevel, StockMovement, StockMovementType as MovementType, Warehouse
 from .webhook import WebhookEndpoint
 from app.middleware.plan_check import require_module
 
@@ -108,10 +108,6 @@ class SubscribeIn(BaseModel):
     target_url: str
     event_type: str
 
-class SubscribeOut(BaseModel):
-    id: str
-    event_type: str
-    target_url: str
 
 class CreateInvoiceIn(BaseModel):
     customer_name: str
@@ -146,35 +142,10 @@ async def list_actions(ctx: tuple = Depends(get_current_member)):
 
 # ── REST Hook subscribe/unsubscribe ───────────────────────────────────────────
 
-@router.post("/subscribe", response_model=SubscribeOut)
-async def subscribe(
-    body: SubscribeIn,
-    ctx: tuple = Depends(get_current_member),
-    db: AsyncSession = Depends(get_db),
-):
-    org_id = _org(ctx)
-    try:
-        valid_events = {t["event_type"] for t in TRIGGER_CATALOG}
-        if body.event_type not in valid_events:
-            raise HTTPException(status_code=422, detail=f"Unknown event_type. Valid: {list(valid_events)}")
-
-        endpoint = WebhookEndpoint(
-            org_id=org_id,
-            target_url=body.target_url,
-            events=[body.event_type],
-            is_active=True,
-            description=f"Zapier/Make subscription: {body.event_type}",
-        )
-        db.add(endpoint)
-        await db.commit()
-        await db.refresh(endpoint)
-
-        return SubscribeOut(id=str(endpoint.id), event_type=body.event_type, target_url=body.target_url)
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error("zapier_subscribe failed: %s", str(e), extra={"org_id": str(org_id)})
-        raise HTTPException(status_code=500, detail="Internal server error")
+@router.post("/subscribe")
+async def subscribe(body: SubscribeIn, ctx: tuple = Depends(get_current_member)):
+    """Nothing sends these events yet, so a subscription is refused instead of silently doing nothing."""
+    raise HTTPException(status_code=501, detail="Automations with Zapier and Make are not available yet")
 
 
 @router.delete("/unsubscribe/{endpoint_id}")
@@ -216,14 +187,13 @@ async def action_create_invoice(
     org_id = _org(ctx)
     try:
         # Find or create customer
-        cust_row = await db.execute(
+        customer = await db.scalar(
             select(Customer).where(
                 Customer.org_id == org_id,
                 Customer.company_name == body.customer_name,
                 Customer.deleted_at.is_(None),
-            )
+            ).limit(1)
         )
-        customer = cust_row.scalar_one_or_none()
         if not customer:
             customer = Customer(org_id=org_id, company_name=body.customer_name)
             db.add(customer)
@@ -269,14 +239,13 @@ async def action_create_customer(
     """Create a customer via Zapier/Make action. Idempotent — returns existing if name matches."""
     org_id = _org(ctx)
     try:
-        existing = await db.execute(
+        customer = await db.scalar(
             select(Customer).where(
                 Customer.org_id == org_id,
                 Customer.company_name == body.company_name,
                 Customer.deleted_at.is_(None),
-            )
+            ).limit(1)
         )
-        customer = existing.scalar_one_or_none()
         created = False
         if not customer:
             customer = Customer(org_id=org_id, company_name=body.company_name)
@@ -309,40 +278,41 @@ async def action_update_stock(
         if body.quantity_delta == 0:
             raise HTTPException(status_code=422, detail="quantity_delta cannot be 0")
 
-        prod_row = await db.execute(
+        product = await db.scalar(
             select(Product).where(
                 Product.org_id == org_id,
                 Product.sku == body.sku,
-            )
+            ).limit(1)
         )
-        product = prod_row.scalar_one_or_none()
         if not product:
             raise HTTPException(status_code=404, detail=f"Product with SKU '{body.sku}' not found")
 
-        # Fetch current stock level
-        sl_row = await db.execute(
-            select(StockLevel).where(StockLevel.product_id == product.id)
+        stock_level = await db.scalar(
+            select(StockLevel)
+            .where(StockLevel.product_id == product.id, StockLevel.org_id == org_id)
+            .order_by(StockLevel.quantity.desc())
+            .limit(1)
+            .with_for_update()
         )
-        stock_level = sl_row.scalar_one_or_none()
-
-        movement = StockMovement(
+        if not stock_level:
+            warehouse_id = await db.scalar(
+                select(Warehouse.id).where(Warehouse.org_id == org_id, Warehouse.is_active.is_(True))
+                .order_by(Warehouse.created_at).limit(1)
+            )
+            if not warehouse_id:
+                raise HTTPException(status_code=422, detail="Create a warehouse first")
+            stock_level = StockLevel(org_id=org_id, product_id=product.id, warehouse_id=warehouse_id, quantity=0)
+            db.add(stock_level)
+        before = stock_level.quantity
+        stock_level.quantity = max(0, before + body.quantity_delta)
+        db.add(StockMovement(
             org_id=org_id,
             product_id=product.id,
-            movement_type=MovementType.ADJUSTMENT,
-            quantity=abs(body.quantity_delta),
-            direction="in" if body.quantity_delta > 0 else "out",
-            notes=body.notes or "Zapier stock adjustment",
-        )
-        db.add(movement)
-
-        if stock_level:
-            stock_level.quantity = max(0, int(stock_level.quantity or 0) + body.quantity_delta)
-        else:
-            stock_level = StockLevel(
-                product_id=product.id,
-                quantity=max(0, body.quantity_delta),
-            )
-            db.add(stock_level)
+            warehouse_id=stock_level.warehouse_id,
+            type=MovementType.ADJUSTMENT,
+            quantity=stock_level.quantity - before,
+            note=body.notes or "Zapier stock adjustment",
+        ))
 
         await db.commit()
         await db.refresh(stock_level)

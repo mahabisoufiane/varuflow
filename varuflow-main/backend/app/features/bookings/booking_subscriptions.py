@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -368,7 +369,7 @@ async def generate_next_appointment(
             sub.next_booking_date.year,
             sub.next_booking_date.month,
             sub.next_booking_date.day,
-            h, m, tzinfo=timezone.utc,
+            h, m, tzinfo=ZoneInfo("Europe/Stockholm"),
         )
 
         appointment = Appointment(
@@ -377,8 +378,8 @@ async def generate_next_appointment(
             service_id=sub.service_id,
             staff_id=sub.staff_id,
             start_time=start_dt,
-            duration_minutes=sub.duration_minutes,
-            status="scheduled",
+            end_time=start_dt + timedelta(minutes=sub.duration_minutes or 60),
+            status="booked",
             notes=sub.notes,
         )
         db.add(appointment)

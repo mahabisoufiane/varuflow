@@ -275,3 +275,17 @@ def test_report_filters_get_the_right_type(source):
     config["filters"][0]["value"] = "many"
     with pytest.raises(HTTPException):
         _build_report_sql(source, config, "org")
+
+
+def test_shop_orders_keep_their_vat():
+    """Orders were imported with 0 % VAT on every line, so the VAT return missed them."""
+    from app.features.storefront.shopify_sync import shopify_lines, woo_lines
+
+    order = {"taxes_included": True, "line_items": [
+        {"title": "Lamp", "quantity": 2, "price": "125.00", "tax_lines": [{"rate": 0.25}], "discount_allocations": [{"amount": "50.00"}]},
+        {"title": "Food", "quantity": 1, "price": "106.00", "tax_lines": [{"rate": 0.06}]},
+    ], "shipping_lines": [{"title": "Freight", "price": "62.50", "tax_lines": [{"rate": 0.25}]}]}
+    assert [(x.line_total, x.tax_rate) for x in shopify_lines(order)] == [(160, 25), (100, 6), (50, 25)]
+    order = {"line_items": [{"name": "Lamp", "quantity": 1, "total": "99.99", "total_tax": "25.00"}],
+             "shipping_lines": [{"method_title": "Freight", "total": "40.00", "total_tax": "10.00"}]}
+    assert [(x.line_total, x.tax_rate) for x in woo_lines(order)] == [(D("99.99"), 25), (40, 25)]

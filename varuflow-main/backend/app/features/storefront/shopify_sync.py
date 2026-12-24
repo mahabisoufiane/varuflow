@@ -24,7 +24,7 @@ import hashlib
 import hmac
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -68,18 +68,70 @@ async def _get_config(db: AsyncSession, org_id: uuid.UUID, provider: str) -> Opt
 
 async def _upsert_customer(db: AsyncSession, org_id: uuid.UUID, company_name: str) -> Customer:
     """Find or create a customer by company_name (email is encrypted, cannot query by it)."""
-    row = await db.execute(
+    customer = await db.scalar(
         select(Customer).where(
             Customer.org_id == org_id,
             Customer.company_name == company_name,
-        )
+            Customer.deleted_at.is_(None),
+        ).limit(1)
     )
-    customer = row.scalar_one_or_none()
     if not customer:
         customer = Customer(org_id=org_id, company_name=company_name)
         db.add(customer)
         await db.flush()
     return customer
+
+
+def _line(description: str, quantity, net: Decimal, rate: Decimal) -> InvoiceLineItem:
+    quantity = Decimal(str(quantity or 1))
+    net = net.quantize(Decimal("0.01"))
+    return InvoiceLineItem(
+        description=description[:500], quantity=quantity, unit_price=(net / quantity).quantize(Decimal("0.01")),
+        tax_rate=rate.quantize(Decimal("0.01")), line_total=net,
+    )
+
+
+def shopify_lines(order: dict) -> list[InvoiceLineItem]:
+    """The order's goods and freight without VAT, each with its own VAT rate."""
+    found = []
+    for line, quantity in (
+        *((x, x.get("quantity", 1)) for x in order.get("line_items", [])),
+        *((x, 1) for x in order.get("shipping_lines", [])),
+    ):
+        gross = Decimal(str(line.get("price", "0"))) * Decimal(str(quantity))
+        gross -= sum(Decimal(str(d.get("amount", "0"))) for d in line.get("discount_allocations", []))
+        rate = sum((Decimal(str(t.get("rate", "0"))) for t in line.get("tax_lines", [])), Decimal("0")) * 100
+        net = gross / (1 + rate / 100) if order.get("taxes_included") else gross
+        if gross:
+            found.append(_line(line.get("title") or "Shopify item", quantity, net, rate))
+    return found
+
+
+def woo_lines(order: dict) -> list[InvoiceLineItem]:
+    """WooCommerce gives every amount without VAT, and the VAT next to it."""
+    rows = [(x.get("name") or "WooCommerce item", x.get("quantity", 1), x.get("total"), x.get("total_tax"))
+            for x in (*order.get("line_items", []), *order.get("fee_lines", []))]
+    rows += [(x.get("method_title") or "Freight", 1, x.get("total"), x.get("total_tax")) for x in order.get("shipping_lines", [])]
+    found = []
+    for name, quantity, net, tax in rows:
+        net, tax = Decimal(str(net or "0")), Decimal(str(tax or "0"))
+        if net:
+            # The VAT is rounded to öre, so 24.99 or 25.01 % is 25 %.
+            rate = tax / net * 100
+            rate = min((Decimal(r) for r in ("0", "6", "12", "15", "25")), key=lambda r: abs(r - rate))
+            found.append(_line(name, quantity, net, rate))
+    return found
+
+
+def _invoice(org_id: uuid.UUID, customer: Customer, number: str, status: InvoiceStatus, day, currency: str,
+             lines: list[InvoiceLineItem], notes: str) -> Invoice:
+    subtotal = sum((x.line_total for x in lines), Decimal("0"))
+    vat = sum(((x.line_total * x.tax_rate / 100).quantize(Decimal("0.01")) for x in lines), Decimal("0"))
+    return Invoice(
+        org_id=org_id, customer_id=customer.id, invoice_number=number, status=status, issue_date=day,
+        due_date=day + timedelta(days=customer.payment_terms_days or 30), currency=currency,
+        subtotal=subtotal, vat_amount=vat, total_sek=subtotal + vat, notes=notes, line_items=lines,
+    )
 
 
 async def _import_shopify_order(
@@ -90,6 +142,8 @@ async def _import_shopify_order(
 ) -> tuple[bool, str]:
     """Import a single Shopify order as Varuflow Invoice. Returns (imported, invoice_number)."""
     order_number = str(order.get("order_number", order.get("id", "")))
+    if order.get("financial_status") in ("refunded", "voided"):
+        return False, f"SHO-{order_number}"  # nothing was sold
     inv_number = f"SHO-{order_number}"
 
     existing = await db.execute(
@@ -109,10 +163,6 @@ async def _import_shopify_order(
     )
     customer = await _upsert_customer(db, org_id, customer_name)
 
-    subtotal = Decimal(str(order.get("subtotal_price", "0")))
-    total_tax = Decimal(str(order.get("total_tax", "0")))
-    total = Decimal(str(order.get("total_price", "0")))
-
     created_at_str = order.get("created_at", "")
     try:
         issue_date = datetime.fromisoformat(created_at_str.replace("Z", "+00:00")).date()
@@ -122,40 +172,13 @@ async def _import_shopify_order(
     status_map = {
         "paid": InvoiceStatus.PAID,
         "pending": InvoiceStatus.SENT,
-        "refunded": InvoiceStatus.CANCELLED,
-        "voided": InvoiceStatus.CANCELLED,
     }
     fin_status = order.get("financial_status", "pending")
     inv_status = status_map.get(fin_status, InvoiceStatus.SENT)
 
-    invoice = Invoice(
-        org_id=org_id,
-        customer_id=customer.id,
-        invoice_number=inv_number,
-        status=inv_status,
-        issue_date=issue_date,
-        currency=currency,
-        subtotal=subtotal,
-        vat_amount=total_tax,
-        total_sek=total,
-        notes=f"Imported from Shopify order #{order_number}",
-    )
-    db.add(invoice)
+    db.add(_invoice(org_id, customer, inv_number, inv_status, issue_date, currency, shopify_lines(order),
+                    f"Imported from Shopify order #{order_number}"))
     await db.flush()
-
-    for line in order.get("line_items", []):
-        qty = Decimal(str(line.get("quantity", 1)))
-        price = Decimal(str(line.get("price", "0")))
-        li = InvoiceLineItem(
-            invoice_id=invoice.id,
-            description=line.get("title", "Shopify item"),
-            quantity=qty,
-            unit_price=price,
-            tax_rate=Decimal("0"),
-            line_total=qty * price,
-        )
-        db.add(li)
-
     return True, inv_number
 
 
@@ -168,6 +191,8 @@ async def _import_woo_order(
     """Import a single WooCommerce order as Varuflow Invoice."""
     order_id = str(order.get("id", ""))
     inv_number = f"WOO-{order_id}"
+    if order.get("status") in ("cancelled", "refunded", "failed", "trash", "checkout-draft"):
+        return False, inv_number  # nothing was sold
 
     existing = await db.execute(
         select(Invoice).where(
@@ -182,10 +207,6 @@ async def _import_woo_order(
     company_name = billing.get("company") or f"{billing.get('first_name', '')} {billing.get('last_name', '')}".strip() or "WooCommerce Customer"
     customer = await _upsert_customer(db, org_id, company_name)
 
-    subtotal = sum(Decimal(str(li.get("subtotal", "0"))) for li in order.get("line_items", []))
-    total_tax = Decimal(str(order.get("total_tax", "0")))
-    total = Decimal(str(order.get("total", "0")))
-
     date_str = order.get("date_created", "")
     try:
         issue_date = datetime.fromisoformat(date_str.replace("Z", "+00:00")).date()
@@ -196,39 +217,12 @@ async def _import_woo_order(
         "completed": InvoiceStatus.PAID,
         "processing": InvoiceStatus.SENT,
         "pending": InvoiceStatus.SENT,
-        "cancelled": InvoiceStatus.CANCELLED,
-        "refunded": InvoiceStatus.CANCELLED,
     }
     inv_status = status_map.get(order.get("status", "pending"), InvoiceStatus.SENT)
 
-    invoice = Invoice(
-        org_id=org_id,
-        customer_id=customer.id,
-        invoice_number=inv_number,
-        status=inv_status,
-        issue_date=issue_date,
-        currency=currency,
-        subtotal=subtotal,
-        vat_amount=total_tax,
-        total_sek=total,
-        notes=f"Imported from WooCommerce order #{order_id}",
-    )
-    db.add(invoice)
+    db.add(_invoice(org_id, customer, inv_number, inv_status, issue_date, currency, woo_lines(order),
+                    f"Imported from WooCommerce order #{order_id}"))
     await db.flush()
-
-    for line in order.get("line_items", []):
-        qty = Decimal(str(line.get("quantity", 1)))
-        price = Decimal(str(line.get("price", "0")))
-        li = InvoiceLineItem(
-            invoice_id=invoice.id,
-            description=line.get("name", "WooCommerce item"),
-            quantity=qty,
-            unit_price=price,
-            tax_rate=Decimal("0"),
-            line_total=qty * price,
-        )
-        db.add(li)
-
     return True, inv_number
 
 
@@ -380,7 +374,8 @@ async def shopify_sync_orders(
 
         for order in orders:
             try:
-                ok, _ = await _import_shopify_order(db, org_id, order, currency)
+                async with db.begin_nested():  # one bad order must not lose the others
+                    ok, _ = await _import_shopify_order(db, org_id, order, currency)
                 if ok:
                     imported += 1
                 else:
@@ -679,7 +674,8 @@ async def woo_sync_orders(
 
         for order in orders:
             try:
-                ok, _ = await _import_woo_order(db, org_id, order, currency)
+                async with db.begin_nested():
+                    ok, _ = await _import_woo_order(db, org_id, order, currency)
                 if ok:
                     imported += 1
                 else:

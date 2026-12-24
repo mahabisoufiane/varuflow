@@ -94,7 +94,7 @@ class EmergencyContactUpdate(BaseModel):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _row(obj: Any) -> dict:
-    return {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
+    return {c.name: getattr(obj, obj.__mapper__.get_property_by_column(c).key) for c in obj.__table__.columns}
 
 
 def _encrypt(value: Optional[str]) -> Optional[str]:

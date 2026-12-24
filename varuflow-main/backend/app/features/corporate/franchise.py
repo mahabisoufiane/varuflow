@@ -469,8 +469,9 @@ async def push_catalog(
             if existing:
                 existing.name = src.name
                 existing.description = src.description
-                existing.price = src.price
-                existing.cost = src.cost
+                existing.sell_price = src.sell_price
+                existing.purchase_price = src.purchase_price
+                existing.tax_rate = src.tax_rate
                 existing.unit = src.unit
                 updated_count += 1
             else:
@@ -479,10 +480,11 @@ async def push_catalog(
                     name=src.name,
                     sku=src.sku,
                     description=src.description,
-                    price=src.price,
-                    cost=src.cost,
+                    sell_price=src.sell_price,
+                    purchase_price=src.purchase_price,
+                    tax_rate=src.tax_rate,
+                    category=src.category,
                     unit=src.unit,
-                    stock_quantity=Decimal("0"),
                 )
                 db.add(clone)
                 created_count += 1

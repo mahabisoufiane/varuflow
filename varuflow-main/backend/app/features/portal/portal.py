@@ -1476,7 +1476,9 @@ async def portal_loyalty_redeem(
 
 
 # ── Self-Service: Bookings ─────────────────────────────────────────────────────
-from app.features.bookings.models import Service, Appointment
+from zoneinfo import ZoneInfo
+
+from app.features.bookings.models import Appointment, Service, Staff
 
 
 @router.get("/services")
@@ -1502,11 +1504,32 @@ async def portal_create_booking(
     db: AsyncSession = Depends(get_db),
 ):
     customer_id, org_id = ctx
+    service = await db.scalar(
+        select(Service).where(Service.id == uuid.UUID(body.service_id), Service.org_id == org_id, Service.is_active.is_(True))
+    )
+    if not service:
+        raise HTTPException(status_code=404, detail="Service not found")
+    start = datetime.fromisoformat(body.start_time)
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=ZoneInfo("Europe/Stockholm"))
+    end = start + timedelta(minutes=service.duration_minutes)
+    if start < datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Choose a time that is still to come")
+    # Somebody has to be free at that time. The row lock keeps two customers from getting the same person.
+    busy = select(Appointment.staff_id).where(
+        Appointment.org_id == org_id, Appointment.status.not_in(("cancelled", "no_show")),
+        Appointment.start_time < end, Appointment.end_time > start,
+    )
+    staff = await db.scalar(
+        select(Staff).where(Staff.org_id == org_id, Staff.is_active.is_(True), Staff.id.not_in(busy))
+        .order_by(Staff.name).limit(1).with_for_update()
+    )
+    if not staff:
+        raise HTTPException(status_code=409, detail="Nobody is free at this time. Choose another time.")
     appt = Appointment(
-        org_id=org_id, customer_id=customer_id,
-        service_id=uuid.UUID(body.service_id),
-        start_time=datetime.fromisoformat(body.start_time),
-        status="booked", booking_channel="web",
+        org_id=org_id, customer_id=customer_id, service_id=service.id, staff_id=staff.id,
+        start_time=start, end_time=end,
+        status="booked", channel="web",
         notes=body.notes,
     )
     db.add(appt)

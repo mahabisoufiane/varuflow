@@ -19,7 +19,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -80,6 +80,7 @@ class Expense(Base):
         ForeignKey("expense_categories.id", ondelete="SET NULL"),
         nullable=True,
     )
+    category: Mapped["ExpenseCategory | None"] = relationship("ExpenseCategory", viewonly=True, lazy="selectin")
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default="SEK",
