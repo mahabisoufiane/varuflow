@@ -7,6 +7,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.base import StrictModel
+from app.services import card_payments
 from app.services.local_time import local_today
 from .models import InvoiceStatus, PaymentMethod
 
@@ -187,6 +188,11 @@ class InvoiceOut(BaseModel):
     parent_invoice_id: uuid.UUID | None = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("stripe_payment_link_url")
+    @classmethod
+    def _no_link_while_closed(cls, v: str | None):
+        return card_payments.link_or_none(v)
 
 
 class InvoiceSummary(BaseModel):

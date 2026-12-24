@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.services import card_payments
 from app.middleware.auth import get_current_member
 from .models import (
     Invoice,
@@ -52,6 +53,7 @@ async def create_payment_link(
     from app.config import settings
     from app.services.email import send_payment_link_email
 
+    card_payments.require_open()
     if not settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=503, detail="Stripe not configured — add STRIPE_SECRET_KEY")
 
@@ -246,6 +248,7 @@ async def get_payment_link(
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
+    card_payments.require_open()
     org_id = _org(ctx)
     result = await db.execute(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.org_id == org_id)

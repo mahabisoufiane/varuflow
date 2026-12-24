@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { portalApi, PORTAL_TOKEN_KEY } from "@/lib/portal-client";
@@ -60,7 +61,7 @@ export default function PortalInvoiceDetailPage() {
   }
   if (!invoice) return <p className="text-red-600">{error ?? "Invoice not found"}</p>;
 
-  const canPay = (invoice.status === "SENT" || invoice.status === "OVERDUE")
+  const canPay = CARD_PAYMENTS_OPEN && (invoice.status === "SENT" || invoice.status === "OVERDUE")
     && invoice.stripe_payment_link_url
     && invoice.stripe_payment_link_status !== "paid"
     && invoice.stripe_payment_link_status !== "expired";

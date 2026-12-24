@@ -68,7 +68,6 @@ const CATEGORIES = [
       { icon: <FileText className="h-5 w-5" />, title: "Professional invoices", description: "Branded PDF invoices with correct VAT treatment (25/12/6%). Email or print instantly." },
       { icon: <Receipt className="h-5 w-5" />, title: "Recurring invoices", description: "Schedule monthly, quarterly, or annual invoices. Auto-send on the right day." },
       { icon: <Globe className="h-5 w-5" />, title: "Peppol e-invoicing", description: "Send Peppol BIS 3.0 invoices to public sector and enterprise buyers. ZATCA included.", badge: "Pro" },
-      { icon: <CreditCard className="h-5 w-5" />, title: "Online payment links", description: "Add a pay-now link to every invoice. Customers pay by card — powered by Stripe." },
       { icon: <Zap className="h-5 w-5" />, title: "Automated dunning", description: "Overdue invoices trigger a configurable reminder sequence. Stop chasing manually.", badge: "Pro" },
       { icon: <FileText className="h-5 w-5" />, title: "Credit notes & quotes", description: "Issue credit notes against any invoice. Create quotes and convert to invoice in one click." },
     ],
@@ -101,7 +100,6 @@ const CATEGORIES = [
     icon: <Smartphone className="h-5 w-5" />,
     features: [
       { icon: <Smartphone className="h-5 w-5" />, title: "Mobile POS", description: "Turn any phone or tablet into a point-of-sale terminal. Works offline — syncs when back online." },
-      { icon: <CreditCard className="h-5 w-5" />, title: "Stripe Terminal", description: "Accept tap-to-pay cards with a Stripe Reader. Reconciles automatically with inventory." },
       { icon: <CalendarDays className="h-5 w-5" />, title: "Booking & service POS", description: "Book appointments directly from the POS. Link services, staff, and products in one transaction." },
     ],
   },

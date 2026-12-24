@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.services import card_payments
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module, require_plan
 from app.features.inventory.models import (
@@ -580,7 +581,7 @@ async def send_payment_reminder(
             total_sek=f"{remaining:,.0f}",
             due_date=str(inv.due_date),
             days_overdue=days_overdue,
-            payment_url=inv.stripe_payment_link_url,
+            payment_url=card_payments.link_or_none(inv.stripe_payment_link_url),
             org_name=org_name,
             currency=inv.currency,
         )

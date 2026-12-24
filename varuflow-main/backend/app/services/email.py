@@ -3,6 +3,7 @@ import html
 import httpx
 
 from app.config import settings
+from app.services import card_payments
 
 
 RESEND_URL = "https://api.resend.com/emails"
@@ -1815,8 +1816,8 @@ async def _trial_day_1_en(*, to_email: str, tokens: dict) -> bool:
         "billing address. Varuflow saves them for next time.</li>"
         "<li><strong>Add line items</strong> — type a product name or pick "
         "from your catalogue. Quantities and prices auto-calculate.</li>"
-        "<li><strong>Send or download</strong> — email a payment link "
-        "directly to your customer, or download a PDF.</li>"
+        "<li><strong>Send or download</strong> — email the invoice "
+        "to your customer, or download a PDF.</li>"
         "</ol>"
         + _cta_button("Create my first invoice →", new_url, "#16a34a")
         + "<p>The whole thing is under 5 minutes the first time — even faster "
@@ -1844,7 +1845,7 @@ async def _trial_day_1_sv(*, to_email: str, tokens: dict) -> bool:
         "fakturaadress. Varuflow sparar dem till nästa gång.</li>"
         "<li><strong>Lägg till rader</strong> — skriv ett produktnamn eller "
         "välj från ditt sortiment. Antal och priser beräknas automatiskt.</li>"
-        "<li><strong>Skicka eller ladda ned</strong> — mejla en betalningslänk "
+        "<li><strong>Skicka eller ladda ned</strong> — mejla fakturan "
         "direkt till kunden, eller ladda ned som PDF.</li>"
         "</ol>"
         + _cta_button("Skapa min första faktura →", new_url, "#16a34a")
@@ -1869,7 +1870,7 @@ async def _trial_day_1_ar(*, to_email: str, tokens: dict) -> bool:
         "<ol>"
         "<li><strong>أضف عميلاً</strong> — أدخل الاسم والبريد الإلكتروني وعنوان الفواتير. سيحفظ Varuflow بياناته للمرة القادمة.</li>"
         "<li><strong>أضف بنوداً</strong> — اكتب اسم المنتج أو اختره من الكتالوج. تُحسب الكميات والأسعار تلقائياً.</li>"
-        "<li><strong>أرسل أو نزّل</strong> — أرسل رابط دفع مباشرة إلى العميل، أو نزّل ملف PDF.</li>"
+        "<li><strong>أرسل أو نزّل</strong> — أرسل الفاتورة مباشرة إلى العميل، أو نزّل ملف PDF.</li>"
         "</ol>"
         + _cta_button("إنشاء فاتورتي الأولى →", new_url, "#16a34a")
         + "<p>العملية كلها لا تستغرق أكثر من 5 دقائق في المرة الأولى.</p>"
@@ -3220,6 +3221,9 @@ async def send_trial_onboarding_email(
 
     handler = _TRIAL_ONBOARDING_REGISTRY.get(template_key)
     if handler is None:
+        return False
+    # Day 3 is "connect Stripe and get paid by card".
+    if template_key.startswith("trial_day_3_") and not card_payments.OPEN:
         return False
 
     return await handler(to_email=to_email, tokens=merged_tokens)

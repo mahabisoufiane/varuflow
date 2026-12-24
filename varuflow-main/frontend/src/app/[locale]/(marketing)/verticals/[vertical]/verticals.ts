@@ -106,7 +106,7 @@ export const VERTICALS: VerticalData[] = [
       {
         title: "Mobile POS on any device",
         description:
-          "Turn any tablet or phone into a full POS terminal. Accept card via Stripe Reader or manual entry.",
+          "Turn any tablet or phone into a full POS terminal. Record cash, or card payments taken on your own card terminal.",
       },
       {
         title: "Barcode scanning",

@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -227,7 +228,7 @@ export default function InvoiceDetailPage() {
                 <Mail className="mr-1.5 h-3.5 w-3.5" />{t(receiptSending ? "sending" : "receipt")}
               </Button>
             )}
-            {(invoice.status === "SENT" || invoice.status === "OVERDUE") && invoice.customer.email && (
+            {CARD_PAYMENTS_OPEN && (invoice.status === "SENT" || invoice.status === "OVERDUE") && invoice.customer.email && (
               invoice.stripe_payment_link_url && invoice.stripe_payment_link_status !== "expired" ? (
                 <div className="flex items-center gap-1.5">
                   {invoice.stripe_payment_link_status === "paid" ? (

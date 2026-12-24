@@ -34,6 +34,7 @@ from app.middleware.auth import get_current_member
 from app.features.invoicing.models import Invoice, InvoiceStatus
 from app.features.mobile.mobile_field import StripeTerminalSession
 from app.middleware.plan_check import require_module
+from app.services import card_payments
 from app.services.invoice_balance import invoice_due
 from app.services.stripe_events import book_card_money, close_payment_link
 
@@ -113,6 +114,7 @@ async def create_connection_token(
     ctx: tuple = Depends(get_current_member),
 ):
     """Issue a Stripe Terminal connection token for the SDK."""
+    card_payments.require_open()
     org_id = _org(ctx)
     try:
         stripe.api_key = _stripe_key()
@@ -135,6 +137,7 @@ async def create_terminal_payment(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a PaymentIntent for Terminal collection (reader will present card prompt)."""
+    card_payments.require_open()
     org_id = _org(ctx)
     try:
         stripe.api_key = _stripe_key()
@@ -206,6 +209,7 @@ async def capture_payment(
     db: AsyncSession = Depends(get_db),
 ):
     """Capture the payment after card is presented to reader."""
+    card_payments.require_open()
     org_id = _org(ctx)
     try:
         stripe.api_key = _stripe_key()

@@ -3,6 +3,7 @@
 import { CartProvider, useCart } from "@/lib/cart-store";
 import { useState } from "react";
 import Link from "next/link";
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -113,94 +114,102 @@ function CartPageInner({ slug }: { slug: string }) {
             Subtotal (excl. VAT): <strong>{subtotal}</strong>
           </div>
 
-          {/* Customer info form */}
-          <div className="border rounded-xl bg-white p-6 space-y-4 mt-6">
-            <h2 className="font-semibold">Delivery details</h2>
-            <div className="grid grid-cols-1 gap-3">
-              <div>
-                <label className="text-xs font-medium text-gray-600">Full name *</label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-                  placeholder="Erik Lindqvist"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-gray-600">Email *</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmailLocal(e.target.value)}
-                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-                  placeholder="erik@example.com"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-gray-600">Address *</label>
-                <input
-                  type="text"
-                  value={address.line1}
-                  onChange={(e) => setAddress((a) => ({ ...a, line1: e.target.value }))}
-                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-                  placeholder="Storgatan 1"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+          {!CARD_PAYMENTS_OPEN ? (
+            <p className="mt-6 rounded-xl border bg-white p-6 text-center text-sm text-gray-600" data-testid="checkout-closed">
+              You can&apos;t pay online in this shop yet. Please contact the seller to order.
+            </p>
+          ) : (
+          <>
+            {/* Customer info form */}
+            <div className="border rounded-xl bg-white p-6 space-y-4 mt-6">
+              <h2 className="font-semibold">Delivery details</h2>
+              <div className="grid grid-cols-1 gap-3">
                 <div>
-                  <label className="text-xs font-medium text-gray-600">Postal code *</label>
+                  <label className="text-xs font-medium text-gray-600">Full name *</label>
                   <input
                     type="text"
-                    value={address.postal_code}
-                    onChange={(e) => setAddress((a) => ({ ...a, postal_code: e.target.value }))}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                     className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-                    placeholder="12345"
+                    placeholder="Erik Lindqvist"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-gray-600">City *</label>
+                  <label className="text-xs font-medium text-gray-600">Email *</label>
                   <input
-                    type="text"
-                    value={address.city}
-                    onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmailLocal(e.target.value)}
                     className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-                    placeholder="Stockholm"
+                    placeholder="erik@example.com"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-gray-600">Country</label>
-                <select
-                  value={address.country}
-                  onChange={(e) => setAddress((a) => ({ ...a, country: e.target.value }))}
-                  className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
-                >
-                  <option value="SE">Sweden</option>
-                  <option value="NO">Norway</option>
-                  <option value="DK">Denmark</option>
-                  <option value="FI">Finland</option>
-                  <option value="DE">Germany</option>
-                </select>
+                <div>
+                  <label className="text-xs font-medium text-gray-600">Address *</label>
+                  <input
+                    type="text"
+                    value={address.line1}
+                    onChange={(e) => setAddress((a) => ({ ...a, line1: e.target.value }))}
+                    className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
+                    placeholder="Storgatan 1"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-gray-600">Postal code *</label>
+                    <input
+                      type="text"
+                      value={address.postal_code}
+                      onChange={(e) => setAddress((a) => ({ ...a, postal_code: e.target.value }))}
+                      className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
+                      placeholder="12345"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-gray-600">City *</label>
+                    <input
+                      type="text"
+                      value={address.city}
+                      onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))}
+                      className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
+                      placeholder="Stockholm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-600">Country</label>
+                  <select
+                    value={address.country}
+                    onChange={(e) => setAddress((a) => ({ ...a, country: e.target.value }))}
+                    className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
+                  >
+                    <option value="SE">Sweden</option>
+                    <option value="NO">Norway</option>
+                    <option value="DK">Denmark</option>
+                    <option value="FI">Finland</option>
+                    <option value="DE">Germany</option>
+                  </select>
+                </div>
               </div>
             </div>
-          </div>
 
-          {formError && (
-            <p className="mt-3 text-sm text-red-600">{formError}</p>
+            {formError && (
+              <p className="mt-3 text-sm text-red-600">{formError}</p>
+            )}
+
+            <button
+              onClick={handleCheckout}
+              disabled={submitting || items.length === 0}
+              className="mt-6 w-full py-3 rounded-xl bg-gray-900 text-white font-semibold text-sm hover:bg-gray-700 disabled:opacity-50 transition-colors"
+            >
+              {submitting ? "Redirecting to payment…" : "Pay Now →"}
+            </button>
+
+            <p className="mt-3 text-xs text-center text-gray-400">
+              Secure payment via Stripe. Card, Klarna, Swish accepted.
+            </p>
+          </>
           )}
-
-          <button
-            onClick={handleCheckout}
-            disabled={submitting || items.length === 0}
-            className="mt-6 w-full py-3 rounded-xl bg-gray-900 text-white font-semibold text-sm hover:bg-gray-700 disabled:opacity-50 transition-colors"
-          >
-            {submitting ? "Redirecting to payment…" : "Pay Now →"}
-          </button>
-
-          <p className="mt-3 text-xs text-center text-gray-400">
-            Secure payment via Stripe. Card, Klarna, Swish accepted.
-          </p>
         </>
       )}
     </div>

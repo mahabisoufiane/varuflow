@@ -18,6 +18,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.storefront.models import CartSession, Storefront
+from app.services import card_payments
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,9 @@ log = logging.getLogger(__name__)
 async def send_abandoned_cart_emails(db: AsyncSession) -> int:
     """Send recovery emails for abandoned carts. Returns count of emails sent."""
     from app.services.email import send_abandoned_cart_recovery
+
+    if not card_payments.OPEN:
+        return 0  # the mail asks people to finish an order they cannot pay for
 
     cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
     rows = (

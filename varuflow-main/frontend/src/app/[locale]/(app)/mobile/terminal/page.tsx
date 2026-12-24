@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import LoadError from "@/components/app/LoadError";
 import { api } from "@/lib/api-client";
 import styles from "./page.module.scss";
+import NotAvailable from "@/components/app/NotAvailable";
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 import {
   CreditCard, Wifi, CheckCircle2, XCircle, RefreshCw,
   Smartphone, Receipt, Info,
@@ -35,7 +37,7 @@ const STATUS_MODULE: Record<string, keyof typeof styles> = {
 
 const CURRENCIES = ["SEK", "EUR", "NOK", "DKK", "USD"];
 
-export default function TerminalPage() {
+function CardTerminal() {
   const t = useTranslations("notAvailable");
   const [readers, setReaders] = useState<Reader[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -251,4 +253,8 @@ export default function TerminalPage() {
       </div>
     </div>
   );
+}
+
+export default function TerminalPage() {
+  return CARD_PAYMENTS_OPEN ? <CardTerminal /> : <NotAvailable />;
 }

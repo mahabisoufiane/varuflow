@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 import { Store, Loader2, Save, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
@@ -138,6 +139,12 @@ export default function StorefrontConfigPage() {
         <Store className="h-6 w-6 text-gray-600" />
         <h1 className="text-2xl font-semibold">Storefront</h1>
       </div>
+
+      {!CARD_PAYMENTS_OPEN && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          Card payments are not available yet, so customers can look at your products but can&apos;t order online.
+        </p>
+      )}
 
       {/* Shop URL notice */}
       {storefront && (
