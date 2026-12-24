@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -29,28 +30,29 @@ const TIMEZONE_OPTIONS = [
 
 interface OrgLocation {
   id: string;
-  name: string;
+  location_name: string;
   timezone: string;
   is_default: boolean;
   created_at: string;
 }
 
 export default function TimezonesPage() {
-  const t      = useTranslations();
+  const t      = useTranslations("timezones");
   const router = useRouter();
   const locale = useLocale();
 
   const [locations, setLocations] = useState<OrgLocation[]>([]);
   const [loading, setLoading]     = useState(true);
+  const [failed, setFailed]       = useState(false);
   const [showForm, setShowForm]   = useState(false);
   const [form, setForm]           = useState({ name: "", timezone: "Europe/Stockholm" });
 
   useEffect(() => {
-    api.get<OrgLocation[]>("/api/org/locations")
-      .then(setLocations)
+    api.get<{ items: OrgLocation[] }>("/api/location-timezones")
+      .then((d) => setLocations(d.items))
       .catch((e: Error) => {
-        if (e.message.includes("session")) router.push(`/${locale}/auth/login`);
-        else toast.error(e.message);
+        if ((e as { status?: number }).status === 401) router.push(`/${locale}/auth/login`);
+        else setFailed(true);
       })
       .finally(() => setLoading(false));
   }, [locale, router]);
@@ -58,7 +60,10 @@ export default function TimezonesPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const created = await api.post<OrgLocation>("/api/org/locations", form);
+      const created = await api.post<OrgLocation>("/api/location-timezones", {
+        location_name: form.name,
+        timezone: form.timezone,
+      });
       setLocations(prev => [...prev, created]);
       setShowForm(false);
       setForm({ name: "", timezone: "Europe/Stockholm" });
@@ -68,7 +73,7 @@ export default function TimezonesPage() {
 
   async function handleDelete(id: string) {
     try {
-      await api.delete(`/api/org/locations/${id}`);
+      await api.delete(`/api/location-timezones/${id}`);
       setLocations(prev => prev.filter(l => l.id !== id));
       toast.success(t("locationDeleted"));
     } catch (err: unknown) { toast.error((err as Error).message); }
@@ -76,7 +81,7 @@ export default function TimezonesPage() {
 
   async function handleSetDefault(id: string) {
     try {
-      await api.patch(`/api/org/locations/${id}`, { is_default: true });
+      await api.patch(`/api/location-timezones/${id}`, { is_default: true });
       setLocations(prev =>
         prev.map(l => ({ ...l, is_default: l.id === id }))
       );
@@ -102,8 +107,8 @@ export default function TimezonesPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight vf-text-1">{t("timezones")}</h1>
-          <p className="text-xs vf-text-m mt-0.5">{t("timezonesDesc")}</p>
+          <h1 className="text-xl font-bold tracking-tight vf-text-1">{t("title")}</h1>
+          <p className="text-xs vf-text-m mt-0.5">{t("description")}</p>
         </div>
         <button onClick={() => setShowForm(v => !v)} className="vf-btn text-xs">
           <Plus className="h-3.5 w-3.5" />{t("addLocation")}
@@ -149,6 +154,8 @@ export default function TimezonesPage() {
           <div className="space-y-3 p-5">
             {[1, 2].map(i => <div key={i} className="h-14 skeleton rounded-xl" />)}
           </div>
+        ) : failed ? (
+          <LoadError />
         ) : locations.length === 0 ? (
           <div className="py-14 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -171,7 +178,7 @@ export default function TimezonesPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-[13px] font-semibold vf-text-1">{loc.name}</p>
+                    <p className="text-[13px] font-semibold vf-text-1">{loc.location_name}</p>
                     {loc.is_default && (
                       <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-400">
                         {t("default")}

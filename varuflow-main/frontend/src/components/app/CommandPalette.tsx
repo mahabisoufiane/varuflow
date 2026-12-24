@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Command } from "cmdk";
 import { useRouter } from "next/navigation";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { api } from "@/lib/api-client";
 import {
   BarChart3, FileText, LayoutDashboard, Package,
@@ -23,15 +23,17 @@ interface SearchResponse {
 }
 
 const NAV = [
-  { label: "Dashboard", href: "/dashboard",  icon: LayoutDashboard },
-  { label: "Analytics",  href: "/analytics",  icon: BarChart3        },
-  { label: "Inventory",  href: "/inventory",  icon: Package          },
-  { label: "Invoices",   href: "/invoices",   icon: FileText         },
-  { label: "Recurring",  href: "/recurring",  icon: RefreshCw        },
-  { label: "Cash Register", href: "/pos",     icon: ShoppingCart     },
-  { label: "Customers",  href: "/customers",  icon: Users            },
-  { label: "Settings",   href: "/settings",   icon: Settings         },
+  { labelKey: "nav.dashboard",    href: "/dashboard",  icon: LayoutDashboard },
+  { labelKey: "nav.analytics",    href: "/analytics",  icon: BarChart3        },
+  { labelKey: "nav.inventory",    href: "/inventory",  icon: Package          },
+  { labelKey: "nav.invoices",     href: "/invoices",   icon: FileText         },
+  { labelKey: "nav.recurring",    href: "/recurring",  icon: RefreshCw        },
+  { labelKey: "nav.cashRegister", href: "/pos",        icon: ShoppingCart     },
+  { labelKey: "nav.customers",    href: "/customers",  icon: Users            },
+  { labelKey: "nav.settings",     href: "/settings",   icon: Settings         },
 ];
+
+const RESULT_TYPES = ["invoice", "customer", "product", "booking"];
 
 const TYPE_BADGE: Record<string, string> = {
   invoice:  "bg-emerald-500/10 text-emerald-400",
@@ -41,6 +43,9 @@ const TYPE_BADGE: Record<string, string> = {
 };
 
 export default function CommandPalette() {
+  const t          = useTranslations();
+  const typeLabel  = (type: string) =>
+    RESULT_TYPES.includes(type) ? t(`app.palette.type.${type}`) : `${type}s`;
   const router     = useRouter();
   const locale     = useLocale();
   const [open, setOpen]         = useState(false);
@@ -126,7 +131,7 @@ export default function CommandPalette() {
             <Command.Input
               value={query}
               onValueChange={setQuery}
-              placeholder="Search or jump to…"
+              placeholder={t("app.palette.placeholder")}
               className="flex h-12 w-full bg-transparent py-3 text-sm outline-none placeholder:vf-text-m vf-text-1"
             />
             <kbd className="hidden sm:inline-flex h-5 items-center gap-0.5 rounded px-1.5 text-[10px] font-medium vf-text-m"
@@ -137,7 +142,7 @@ export default function CommandPalette() {
 
           <Command.List className="max-h-80 overflow-y-auto p-2">
             <Command.Empty className="py-6 text-center text-sm vf-text-m">
-              {searching ? "Searching…" : query.length >= 2 ? "No results found" : "Type to search"}
+              {searching ? t("app.palette.searching") : query.length >= 2 ? t("common.noResults") : t("app.palette.typeToSearch")}
             </Command.Empty>
 
             {/* Quick nav when no query */}
@@ -145,14 +150,14 @@ export default function CommandPalette() {
               <Command.Group
                 heading={
                   <span className="px-2 text-[10px] font-semibold uppercase tracking-wider vf-text-m">
-                    Navigate
+                    {t("app.palette.navigate")}
                   </span>
                 }
               >
-                {NAV.map(({ label, href, icon: Icon }) => (
+                {NAV.map(({ labelKey, href, icon: Icon }) => (
                   <Command.Item
                     key={href}
-                    value={label}
+                    value={t(labelKey)}
                     onSelect={() => go(href)}
                     className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm vf-text-1"
                     style={{ outline: "none" }}
@@ -160,7 +165,7 @@ export default function CommandPalette() {
                     onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                   >
                     <Icon className="h-4 w-4 vf-text-m shrink-0" />
-                    {label}
+                    {t(labelKey)}
                   </Command.Item>
                 ))}
               </Command.Group>
@@ -172,7 +177,7 @@ export default function CommandPalette() {
                 key={type}
                 heading={
                   <span className="px-2 text-[10px] font-semibold uppercase tracking-wider vf-text-m capitalize">
-                    {type}s
+                    {typeLabel(type)}
                   </span>
                 }
               >
@@ -189,7 +194,7 @@ export default function CommandPalette() {
                     <span className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold uppercase ${
                       TYPE_BADGE[r.type] ?? "bg-gray-500/10 text-gray-400"
                     }`}>
-                      {r.type[0]}
+                      {typeLabel(r.type)[0]}
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-medium vf-text-1">{r.label}</p>

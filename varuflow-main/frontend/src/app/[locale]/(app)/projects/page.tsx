@@ -66,10 +66,13 @@ export default function ProjectsPage() {
   useEffect(() => {
     Promise.all([
       api.get("/api/projects"),
-      api.get("/api/inventory/customers?limit=500").catch(() => ({ items: [] })),
+      api.get("/api/invoicing/customers?limit=500").catch(() => {
+        toast.error("Could not load customers");
+        return [];
+      }),
     ]).then(([projs, custs]) => {
       setProjects(projs);
-      setCustomers(custs.items ?? custs ?? []);
+      setCustomers(custs);
     }).catch((err) => {
       if (isPlanGateError(err)) {
         setPlanBlocked({ module: (err as any).module ?? "hr", currentPlan: (err as any).currentPlan ?? "FREE" });

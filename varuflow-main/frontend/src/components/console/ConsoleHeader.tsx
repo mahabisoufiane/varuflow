@@ -52,6 +52,7 @@ export default function ConsoleHeader({
   onSignOut: () => void;
 }) {
   const t = useTranslations("console");
+  const tShell = useTranslations("app.shell");
   const locale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
@@ -163,7 +164,7 @@ export default function ConsoleHeader({
               <div className="absolute right-0 z-50 mt-1 w-56 rounded-md border bg-background p-1 shadow-lg">
                 <p className="truncate px-2 py-1.5 text-xs text-muted-foreground">{userLabel ?? "—"}</p>
                 <div className="my-1 border-t" />
-                <div className="flex items-center gap-1 px-2 py-1">
+                <div role="group" aria-label={tShell("language")} className="flex items-center gap-1 px-2 py-1">
                   <Globe className="h-3.5 w-3.5 text-muted-foreground" />
                   {routing.locales.map((code) => (
                     <button

@@ -58,10 +58,10 @@ class WorkOrder(Base):
     )
 
     material_lines: Mapped[list["WorkOrderMaterialLine"]] = relationship(
-        "WorkOrderMaterialLine", back_populates="work_order", cascade="all, delete-orphan"
+        "WorkOrderMaterialLine", back_populates="work_order", cascade="all, delete-orphan", lazy="selectin"
     )
     labour_lines: Mapped[list["WorkOrderLabourLine"]] = relationship(
-        "WorkOrderLabourLine", back_populates="work_order", cascade="all, delete-orphan"
+        "WorkOrderLabourLine", back_populates="work_order", cascade="all, delete-orphan", lazy="selectin"
     )
 
 

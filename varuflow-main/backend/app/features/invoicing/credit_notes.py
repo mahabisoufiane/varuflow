@@ -42,6 +42,8 @@ from app.features.invoicing.models import Customer, Invoice, InvoiceStatus, Paym
 from app.features.auth.organization import Organization
 from app.services import credit_note as svc_70
 from app.services.audit import log_action
+from app.services.stripe_events import close_payment_link
+from app.services.invoice_balance import close_if_settled, invoice_due, payable
 from app.middleware.plan_check import require_module
 
 router = APIRouter(prefix="/api/credit-notes", tags=["credit-notes"], dependencies=[Depends(require_module("invoicing"))])
@@ -479,7 +481,9 @@ async def issue_credit_note(
     await db.execute(
         select(Organization.id)
         .where(Organization.id == member.org_id)
-        .with_for_update()
+        # key_share: a payment that is being saved needs only the key of this row, and must not wait
+        # for us while we wait for its invoice.
+        .with_for_update(key_share=True)
     )
 
     row = await _load(
@@ -496,7 +500,7 @@ async def issue_credit_note(
         )
 
     if row.invoice_id is not None:
-        inv = await db.get(Invoice, row.invoice_id)
+        inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
         if inv is None or inv.org_id != member.org_id:
             raise HTTPException(
                 status_code=404, detail="source invoice missing",
@@ -510,7 +514,7 @@ async def issue_credit_note(
         try:
             svc_70.assert_fits_invoice(
                 credit_total=row.total,
-                invoice_total=inv.total_sek,
+                invoice_total=payable(inv),
                 invoice_paid=paid,
                 invoice_credited=other,
             )
@@ -533,6 +537,11 @@ async def issue_credit_note(
     row.issued_at = datetime.now(tz=timezone.utc)
 
     await db.flush()
+    if row.invoice_id is not None:
+        # Fully credited: nothing left to pay, so no more reminders.
+        row.invoice_was_open = inv.status != InvoiceStatus.PAID
+        await close_if_settled(db, inv)
+        close_payment_link(inv)
     await log_action(
         db,
         action="creditnote.issued",
@@ -576,11 +585,20 @@ async def void_credit_note(
         )
 
     prev_status = row.status
+    inv = None
+    if row.invoice_id is not None and prev_status == CreditNoteStatus.ISSUED:
+        inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
+        if inv is not None and inv.org_id != member.org_id:
+            inv = None
+    settled = inv is not None and await invoice_due(db, inv) <= 0
     row.status = CreditNoteStatus.VOIDED
     row.voided_at = datetime.now(tz=timezone.utc)
     row.void_reason = reason
 
     await db.flush()
+    # Payments and credit notes had settled the invoice, and now something is owed again.
+    if settled and row.invoice_was_open and inv.status == InvoiceStatus.PAID and await invoice_due(db, inv) > 0:
+        inv.status = InvoiceStatus.SENT
     await log_action(
         db,
         action="creditnote.voided",

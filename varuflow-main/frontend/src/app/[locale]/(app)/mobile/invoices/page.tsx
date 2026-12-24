@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
+import { useRole } from "@/components/app/RoleContext";
 import {
   FileText, Plus, Wifi, WifiOff, RefreshCw, Trash2,
   Search, CheckCircle2, Clock, AlertCircle, X,
@@ -18,6 +19,9 @@ const OFFLINE_INVOICES_KEY = "varuflow_offline_invoices";
 
 interface CachedCustomer { id: string; company_name: string; email?: string }
 interface CachedProduct { id: string; name: string; sku?: string; price?: number; tax_rate?: number }
+
+/** Product as the API sends it (money and rates are strings). */
+interface ApiProduct { id: string; name: string; sku: string; sell_price: string; tax_rate: string }
 
 interface OfflineLineItem { product_id?: string; description: string; quantity: number; unit_price: number; tax_rate: number }
 interface OfflineInvoice {
@@ -131,6 +135,8 @@ function LineItemRow({
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function OfflineInvoicesPage() {
+  const { currency } = useRole();
+  useEffect(() => { setForm((f) => ({ ...f, currency })); }, [currency]);
   const [isOnline, setIsOnline] = useState(true);
   const [invoices, setInvoices] = useState<OfflineInvoice[]>([]);
   const [customers, setCustomers] = useState<CachedCustomer[]>([]);
@@ -177,27 +183,21 @@ export default function OfflineInvoicesPage() {
     setCacheLoading(true);
     try {
       const [custData, prodData] = await Promise.all([
-        api.get<{ customers?: CachedCustomer[] } | CachedCustomer[]>("/api/invoicing/customers?limit=500&is_active=true").catch(() => null),
-        api.get<{ items?: CachedProduct[] } | CachedProduct[]>("/api/inventory/items?limit=1000").catch(() => null),
+        api.get<CachedCustomer[]>("/api/invoicing/customers?limit=500&is_active=true"),
+        api.get<{ items: ApiProduct[] }>("/api/inventory/products?limit=200&is_active=true"),
       ]);
-      if (custData) {
-        const list = (custData as any).customers ?? custData as CachedCustomer[];
-        const cached: CachedCustomer[] = list.map((c: { id: string; company_name: string; email?: string }) => ({
-          id: c.id, company_name: c.company_name, email: c.email,
-        }));
-        saveLocal(CUSTOMERS_CACHE_KEY, cached);
-        setCustomers(cached);
-        toast.success(`Cached ${cached.length} customers`);
-      }
-      if (prodData) {
-        const list = (prodData as any).items ?? prodData as CachedProduct[];
-        const cached: CachedProduct[] = list.map((p: { id: string; name: string; sku?: string; price?: number; tax_rate?: number }) => ({
-          id: p.id, name: p.name, sku: p.sku,
-          price: p.price, tax_rate: p.tax_rate,
-        }));
-        saveLocal(PRODUCTS_CACHE_KEY, cached);
-        setProducts(cached);
-      }
+      const cachedCustomers: CachedCustomer[] = custData.map((c) => ({
+        id: c.id, company_name: c.company_name, email: c.email,
+      }));
+      saveLocal(CUSTOMERS_CACHE_KEY, cachedCustomers);
+      setCustomers(cachedCustomers);
+      const cachedProducts: CachedProduct[] = prodData.items.map((p) => ({
+        id: p.id, name: p.name, sku: p.sku,
+        price: Number(p.sell_price), tax_rate: Number(p.tax_rate),
+      }));
+      saveLocal(PRODUCTS_CACHE_KEY, cachedProducts);
+      setProducts(cachedProducts);
+      toast.success(`Cached ${cachedCustomers.length} customers`);
     } catch {
       toast.error("Failed to refresh cache");
     } finally {
@@ -283,13 +283,14 @@ export default function OfflineInvoicesPage() {
     const updated = [...all];
     for (const inv of pending) {
       try {
+        // An invoice is always in the company's currency. Another one here would be booked wrongly.
+        if (inv.currency !== currency) throw new Error(`Only invoices in ${currency} can be sent.`);
         const body = {
           customer_id: inv.customer_id,
           issue_date: inv.issue_date,
           due_date: inv.due_date,
           notes: inv.notes || undefined,
-          currency: inv.currency,
-          line_items: inv.line_items.map(l => ({
+          items: inv.line_items.map(l => ({
             description: l.description,
             quantity: l.quantity,
             unit_price: l.unit_price,
@@ -428,15 +429,6 @@ export default function OfflineInvoicesPage() {
               <input className="input w-full" type="date" value={form.due_date}
                 onChange={e => setForm(f => ({ ...f, due_date: e.target.value }))} />
             </div>
-          </div>
-
-          {/* Currency */}
-          <div>
-            <label className="text-xs font-medium text-gray-700 mb-1 block">Currency</label>
-            <select className="input w-32" value={form.currency}
-              onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}>
-              {["SEK", "EUR", "NOK", "DKK", "USD"].map(c => <option key={c}>{c}</option>)}
-            </select>
           </div>
 
           {/* Line items */}

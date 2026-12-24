@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { useRouter } from "@/i18n/navigation";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 /** Show the modal this many seconds before expiry. */
 const WARN_BEFORE_SECONDS = 120;
@@ -26,6 +26,7 @@ const COUNTDOWN_START = 30;
 const POLL_MS = 30_000;
 
 export default function SessionTimeoutModal() {
+  const t         = useTranslations("app.session");
   const supabase  = createClient();
   const router    = useRouter();
   const locale    = useLocale();
@@ -152,7 +153,7 @@ export default function SessionTimeoutModal() {
               className="text-[15px] font-semibold"
               style={{ color: "var(--vf-text-primary)" }}
             >
-              Session expiring soon
+              {t("title")}
             </h2>
           </div>
 
@@ -161,7 +162,7 @@ export default function SessionTimeoutModal() {
             className="text-[13px] leading-relaxed"
             style={{ color: "var(--vf-text-muted)" }}
           >
-            Your session will expire due to inactivity. You will be signed out in:
+            {t("text")}
           </p>
 
           {/* Countdown */}
@@ -171,12 +172,12 @@ export default function SessionTimeoutModal() {
                 className="text-5xl font-bold tabular-nums text-amber-400"
                 aria-live="assertive"
                 aria-atomic="true"
-                aria-label={`${countdown} seconds remaining`}
+                aria-label={t("remaining", { count: countdown })}
               >
                 {countdown}
               </span>
               <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                seconds
+                {t("seconds")}
               </span>
             </div>
           </div>
@@ -200,7 +201,7 @@ export default function SessionTimeoutModal() {
               bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700
               text-white disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {extending ? "Extending…" : "Stay Connected"}
+            {extending ? t("extending") : t("stay")}
           </button>
           <button
             onClick={signOut}
@@ -208,7 +209,7 @@ export default function SessionTimeoutModal() {
               border hover:bg-white/[0.05]"
             style={{ borderColor: "var(--vf-border)", color: "var(--vf-text-muted)" }}
           >
-            Log Out Now
+            {t("logOut")}
           </button>
         </div>
       </div>

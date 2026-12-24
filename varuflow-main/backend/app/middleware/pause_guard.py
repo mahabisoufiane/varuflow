@@ -17,6 +17,8 @@ enforced at the endpoint level via ``get_current_member`` / friends).
 from __future__ import annotations
 
 import logging
+import uuid
+from datetime import datetime, timezone
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -35,6 +37,9 @@ _WHITELIST_PREFIXES = (
     # Let the UI poll status without hitting a 423.
     "/api/billing/pause/status",
     "/api/billing/pause/history",
+    # The owner can still open the payment pages and write to support.
+    "/api/billing/portal",
+    "/api/support",
     # Stripe webhook is signed + idempotent — never block.
     "/api/billing/webhook",
     "/api/invoicing/webhooks",
@@ -81,7 +86,7 @@ class PauseWriteGuardMiddleware(BaseHTTPMiddleware):
         # Lazy import to keep startup cycles clean.
         try:
             from app.database import async_session
-            from app.middleware.auth import _decode_jwt
+            from app.middleware.auth import _decode_token
             from app.features.auth.organization import Organization, OrganizationMember
             from sqlalchemy import select
         except Exception:
@@ -92,7 +97,7 @@ class PauseWriteGuardMiddleware(BaseHTTPMiddleware):
 
         token = auth_header.split(" ", 1)[1].strip()
         try:
-            payload = _decode_jwt(token)
+            payload = _decode_token(token)
         except Exception:
             return await call_next(request)
 
@@ -100,27 +105,42 @@ class PauseWriteGuardMiddleware(BaseHTTPMiddleware):
         if not user_id:
             return await call_next(request)
 
+        # Only the question is asked in here. The request itself runs once, after the
+        # connection is given back: an error in it must never make it run again.
+        paused = False
         try:
             async with async_session() as db:
-                # The member's org may be passed via header (X-Org-Id)
-                # or inferred from the single membership. Here we just
-                # inspect all memberships for the user and block if
-                # ANY are paused — the endpoint will pick the right
-                # org_id itself.
-                member = await db.scalar(
-                    select(OrganizationMember).where(
-                        OrganizationMember.user_id == user_id
-                    )
+                # The same choice as get_current_member: the branch in the header
+                # when the user belongs to it, else the earliest-joined one.
+                mine = select(OrganizationMember).where(
+                    OrganizationMember.user_id == uuid.UUID(str(user_id))
                 )
+                member = None
+                branch = request.headers.get("X-Branch-Org-Id")
+                if branch:
+                    try:
+                        member = await db.scalar(
+                            mine.where(OrganizationMember.org_id == uuid.UUID(branch)).limit(1)
+                        )
+                    except ValueError:
+                        pass
                 if member is None:
-                    return await call_next(request)
-                org = await db.get(Organization, member.org_id)
-                if org is None or not org.is_paused:
-                    return await call_next(request)
+                    member = await db.scalar(
+                        mine.order_by(
+                            OrganizationMember.created_at.asc(), OrganizationMember.id.asc()
+                        ).limit(1)
+                    )
+                org = await db.get(Organization, member.org_id) if member else None
+                # Stripe charges again from pause_ends_at, so the block ends then too,
+                # not when the daily job gets to it.
+                paused = bool(
+                    org is not None and org.is_paused
+                    and (org.pause_ends_at is None or org.pause_ends_at > datetime.now(timezone.utc))
+                )
         except Exception:
-            # Never let a middleware DB error kill the request — the
-            # endpoint-level guards and the is_paused check at the
-            # service layer are the source of truth.
+            # A database hiccup must not block writing for everyone.
+            log.exception("pause guard could not read the organisation")
+        if not paused:
             return await call_next(request)
 
         return JSONResponse(

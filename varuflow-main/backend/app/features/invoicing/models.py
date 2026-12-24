@@ -17,7 +17,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -213,6 +215,15 @@ class Invoice(SoftDeleteMixin, Base):
     payments: Mapped[list["Payment"]] = relationship(
         "Payment", back_populates="invoice", cascade="all, delete-orphan"
     )
+
+
+@event.listens_for(Invoice, "before_insert")
+def _currency_of_the_organisation(_mapper, connection, invoice: Invoice) -> None:
+    """Invoices are made in a dozen places. Without this, all of them said SEK for a company that uses EUR."""
+    if invoice.currency is None:
+        invoice.currency = connection.execute(
+            text("SELECT base_currency FROM organizations WHERE id = :id"), {"id": invoice.org_id}
+        ).scalar() or "SEK"
 
 
 class InvoiceLineItem(Base):

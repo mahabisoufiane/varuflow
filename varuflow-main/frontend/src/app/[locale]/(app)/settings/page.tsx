@@ -2,19 +2,22 @@
 
 import { api } from "@/lib/api-client";
 import { Label } from "@/components/ui/label";
+import { Plans, usePlanName, type PlanInfo } from "@/components/billing/Plans";
+import { SecondFactorForm, TurnOnSecondFactor, needsCode, needsSetup, type NeedsCode } from "@/components/billing/SecondFactor";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { cx } from "@/lib/cx";
 import styles from "./page.module.scss";
-import { Check, CreditCard, Link2, Link2Off, LogOut, RefreshCw, UserPlus, Trash2, Bell, Smartphone, Shield, Settings2, ChevronDown } from "lucide-react";
+import { Check, Link2, Link2Off, LogOut, RefreshCw, UserPlus, Trash2, Bell, Smartphone, Shield, Settings2, ChevronDown } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 
-interface Org    { id: string; name: string; org_number: string | null; vat_number: string | null; address: string | null; plan: string; }
+interface Org extends PlanInfo { id: string; name: string; org_number: string | null; vat_number: string | null; address: string | null; payment_details: string | null; invoice_email: string | null; }
 interface Me     { email: string; role: string; organization: Org; allowed_modules: string[]; plan_modules: string[]; }
-interface Member { id: string; user_id: string; role: string; created_at: string; }
+interface Member { id: string; user_id: string; email: string | null; role: string; created_at: string; }
 interface MemberModules { member_id: string; access_mode: string; assigned_modules: string[]; plan_modules: string[]; }
 
 type Tab = "account" | "team" | "billing" | "integrations" | "notifications";
@@ -40,8 +43,12 @@ function FieldRow({ label, value }: { label: string; value: string }) {
 export default function SettingsPage() {
   const [me, setMe]           = useState<Me | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
+  const [myId, setMyId]       = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab]         = useState<Tab>("account");
+  const t        = useTranslations("account");
+  const format   = useFormatter();
+  const planName = usePlanName();
   const supabase = createClient();
   const params   = useParams<{ locale: string }>();
   const locale   = params?.locale ?? "en";
@@ -50,7 +57,7 @@ export default function SettingsPage() {
   const [nameSaving,    setNameSaving]    = useState(false);
   const [nameOk,        setNameOk]        = useState(false);
 
-  const [companyForm, setCompanyForm]     = useState({ company_name: "", org_number: "", vat_number: "", address: "" });
+  const [companyForm, setCompanyForm]     = useState({ company_name: "", org_number: "", vat_number: "", address: "", payment_details: "", invoice_email: "" });
   const [companySaving, setCompanySaving] = useState(false);
   const [companyOk, setCompanyOk]         = useState(false);
   const [companyError, setCompanyError]   = useState<string | null>(null);
@@ -65,6 +72,24 @@ export default function SettingsPage() {
   const [inviting, setInviting]       = useState(false);
   const [inviteOk, setInviteOk]       = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [loadError, setLoadError]     = useState<string | null>(null);
+  // A team change that waits for the owner's two-factor code.
+  const [setup, setSetup] = useState(false);
+  const [waiting, setWaiting] = useState<{ need: NeedsCode; again: () => Promise<void> } | null>(null);
+
+  async function teamChange(run: () => Promise<void>) {
+    setInviteError(null);
+    setWaiting(null);
+    setSetup(false);
+    try {
+      await run();
+    } catch (e: unknown) {
+      const need = needsCode(e);
+      if (need) setWaiting({ need, again: run });
+      else if (needsSetup(e)) setSetup(true);
+      else setInviteError((e as Error).message);
+    }
+  }
 
   // Module assignment UI state
   const [modulePanel, setModulePanel]         = useState<string | null>(null); // member ID
@@ -79,24 +104,22 @@ export default function SettingsPage() {
       setMemberModuleData(s => ({ ...s, [memberId]: data }));
       setModuleEdits(s => ({ ...s, [memberId]: data.assigned_modules }));
       setModuleAccessMode(s => ({ ...s, [memberId]: data.access_mode }));
-    } catch {}
+    } catch (e: unknown) { toast.error((e as Error).message); }
   }
 
   async function handleSaveModules(memberId: string) {
     setModuleSaving(true);
-    try {
+    await teamChange(async () => {
       const mode = moduleAccessMode[memberId] ?? "ALL";
       await api.put(`/api/team/${memberId}/modules`, {
         modules: mode === "ALL" ? [] : (moduleEdits[memberId] ?? []),
         access_mode: mode,
       });
-      toast.success("Module access saved");
+      toast.success(t("saved"));
       setModulePanel(null);
-    } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Failed to save modules");
-    } finally {
-      setModuleSaving(false);
-    }
+      setWaiting(null);
+    });
+    setModuleSaving(false);
   }
 
   function toggleModulePanel(memberId: string) {
@@ -109,21 +132,29 @@ export default function SettingsPage() {
     try { setMembers(await api.get<Member[]>("/api/team")); } catch {}
   }
 
+  async function loadMe() {
+    const meData = await api.get<Me>("/api/auth/me");
+    const o = meData.organization;
+    setMe(meData);
+    setCompanyForm({
+      company_name:    o.name,
+      org_number:      o.org_number ?? "",
+      vat_number:      o.vat_number ?? "",
+      address:         o.address ?? "",
+      payment_details: o.payment_details ?? "",
+      invoice_email:   o.invoice_email ?? "",
+    });
+  }
+
   useEffect(() => {
-    Promise.all([api.get<Me>("/api/auth/me"), api.get<Member[]>("/api/team")])
-      .then(([meData, teamData]) => {
-        setMe(meData);
-        setMembers(teamData);
-        setCompanyForm({
-          company_name: meData.organization.name,
-          org_number:   meData.organization.org_number ?? "",
-          vat_number:   meData.organization.vat_number ?? "",
-          address:      meData.organization.address ?? "",
-        });
-      }).catch(() => {}).finally(() => setLoading(false));
+    loadMe().catch((e: Error) => setLoadError(e.message)).finally(() => setLoading(false));
+    // Not everyone may see the team. That must not empty the whole page.
+    api.get<Member[]>("/api/team").then(setMembers).catch(() => {});
+    if (/[?&]upgraded=1/.test(location.search)) setTab("billing");
     if (isSupabaseConfigured) {
       supabase.auth.getUser().then(({ data }) => {
         setDisplayName(data.user?.user_metadata?.full_name ?? "");
+        setMyId(data.user?.id ?? null);
       });
     }
   }, []);
@@ -135,14 +166,14 @@ export default function SettingsPage() {
       if (error) throw error;
       setNameOk(true);
       setTimeout(() => setNameOk(false), 3000);
-      toast.success("Name updated");
-    } catch (e: unknown) { toast.error((e as Error).message ?? "Failed to save"); }
+      toast.success(t("saved"));
+    } catch { toast.error(t("notSaved")); }
     finally { setNameSaving(false); }
   }
 
   async function handleSettingsSignOut() {
     try {
-      if (isSupabaseConfigured) await supabase.auth.signOut();
+      if (isSupabaseConfigured) await supabase.auth.signOut({ scope: "local" });
     } catch {}
     window.location.href = `/${locale}/auth/login`;
   }
@@ -157,6 +188,8 @@ export default function SettingsPage() {
         org_number:   companyForm.org_number || null,
         vat_number:   companyForm.vat_number || null,
         address:      companyForm.address || null,
+        payment_details: companyForm.payment_details || null,
+        invoice_email:   companyForm.invoice_email || null,
       });
       setCompanyOk(true);
       setTimeout(() => setCompanyOk(false), 3000);
@@ -166,12 +199,12 @@ export default function SettingsPage() {
 
   async function handlePassword(e: React.FormEvent) {
     e.preventDefault(); setPwError(null); setPwOk(false);
-    if (pwForm.next !== pwForm.confirm) { setPwError("Passwords don't match"); return; }
-    if (pwForm.next.length < 10) { setPwError("Minimum 10 characters"); return; }
+    if (pwForm.next !== pwForm.confirm) { setPwError(t("pwDiffer")); return; }
+    if (pwForm.next.length < 10) { setPwError(t("pwShort")); return; }
     setPwSaving(true);
     try {
       const { error } = await supabase.auth.updateUser({ password: pwForm.next });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(t(/different|same/i.test(error.message) ? "pwSame" : "pwRefused"));
       setPwForm({ next: "", confirm: "" });
       setPwOk(true);
       setTimeout(() => setPwOk(false), 3000);
@@ -180,29 +213,31 @@ export default function SettingsPage() {
   }
 
   async function handleInvite(e: React.FormEvent) {
-    e.preventDefault(); setInviting(true); setInviteError(null); setInviteOk(false);
-    try {
-      await api.post("/api/team/invite", { email: inviteEmail, role: inviteRole });
-      setInviteEmail(""); setInviteOk(true);
-      setTimeout(() => setInviteOk(false), 3000);
+    e.preventDefault(); setInviting(true); setInviteOk(false);
+    await teamChange(async () => {
+      await api.post("/api/team/invite", { email: inviteEmail, role: inviteRole, locale });
+      setInviteEmail(""); setInviteOk(true); setWaiting(null);
+      setTimeout(() => setInviteOk(false), 5000);
       await loadMembers();
-    } catch (e: unknown) { setInviteError((e as Error).message); }
-    finally { setInviting(false); }
+    });
+    setInviting(false);
   }
 
-  async function handleRemove(memberId: string) {
-    if (!confirm("Remove this team member?")) return;
-    try {
-      await api.delete(`/api/team/${memberId}`);
+  function handleRemove(member: Member) {
+    if (!confirm(t("removeAsk", { name: member.email ?? t("thisPerson") }))) return;
+    return teamChange(async () => {
+      await api.delete(`/api/team/${member.id}`);
+      setWaiting(null);
       await loadMembers();
-    } catch (e: unknown) { setInviteError((e as Error).message); }
+    });
   }
 
-  async function handleRoleChange(memberId: string, role: string) {
-    try {
+  function handleRoleChange(memberId: string, role: string) {
+    return teamChange(async () => {
       await api.patch(`/api/team/${memberId}/role`, { role });
+      setWaiting(null);
       await loadMembers();
-    } catch (e: unknown) { setInviteError((e as Error).message); }
+    });
   }
 
   if (loading) return (
@@ -212,14 +247,22 @@ export default function SettingsPage() {
     </div>
   );
 
-  const isOwner = me?.role === "OWNER";
+  if (!me) return (
+    <div className="max-w-2xl space-y-3">
+      <h1 className="text-xl font-bold vf-text-1">{t("title")}</h1>
+      <p role="alert" className="text-sm vf-text-2">{loadError}</p>
+      <button type="button" onClick={() => location.reload()} className="vf-btn-ghost">{t("tryAgain")}</button>
+    </div>
+  );
+
+  const isOwner = me.role === "OWNER";
 
   const TABS: { key: Tab; label: string }[] = [
-    { key: "account",       label: "Account"       },
-    { key: "team",          label: "Team"          },
-    { key: "billing",       label: "Billing"       },
-    { key: "integrations",  label: "Integrations"  },
-    { key: "notifications", label: "Notifications" },
+    { key: "account",       label: t("tab.account") },
+    { key: "team",          label: t("tab.team") },
+    { key: "billing",       label: t("tab.billing") },
+    { key: "integrations",  label: t("tab.integrations") },
+    { key: "notifications", label: t("tab.notifications") },
   ];
 
   return (
@@ -227,14 +270,14 @@ export default function SettingsPage() {
 
       {/* ── Header ─────────────────────────────────────────────────── */}
       <div>
-        <h1 className="text-xl font-bold vf-text-1">Settings</h1>
-        <p className="text-xs vf-text-m mt-0.5">Manage your account and organization</p>
+        <h1 className="text-xl font-bold vf-text-1">{t("title")}</h1>
+        <p className="text-xs vf-text-m mt-0.5">{t("subtitle")}</p>
       </div>
 
       {/* ── Tabs ───────────────────────────────────────────────────── */}
       <div className={styles.tabs}>
         {TABS.map(({ key, label }) => (
-          <button key={key} onClick={() => setTab(key)}
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
             className={cx(styles.tab, tab === key && styles.tabActive)}>
             {label}
           </button>
@@ -246,11 +289,11 @@ export default function SettingsPage() {
         <>
           {/* Read-only account info */}
           <Card>
-            <h2 className="text-[13px] font-semibold vf-text-1">Account</h2>
-            <FieldRow label="Email" value={me?.email ?? ""} />
+            <h2 className="text-[13px] font-semibold vf-text-1">{t("tab.account")}</h2>
+            <FieldRow label={t("email")} value={me.email} />
             <div className="grid grid-cols-2 gap-4">
-              <FieldRow label="Role"  value={me?.role.toLowerCase() ?? ""} />
-              <FieldRow label="Plan"  value={me?.organization.plan === "ENTERPRISE" ? "Enterprise" : me?.organization.plan === "PRO" ? "Professional" : "Free"} />
+              <FieldRow label={t("role")} value={t(`roles.${me.role}`)} />
+              <FieldRow label={t("plan")} value={planName(me.organization)} />
             </div>
           </Card>
 
@@ -258,15 +301,14 @@ export default function SettingsPage() {
               Kept as a deep-link rather than an inline tab because the setup
               flow renders a QR code and needs more vertical space than the
               other tabs. See frontend/src/app/[locale]/(app)/settings/security. */}
-          <Link href={`/${locale}/settings/security`} className="block">
+          <Link href="/settings/security" className="block">
             <Card className="hover:opacity-90 transition-opacity cursor-pointer">
               <div className="flex items-center gap-3">
                 <Shield className="h-5 w-5 vf-text-m" />
                 <div className="flex-1">
-                  <h2 className="text-[13px] font-semibold vf-text-1">Security & two-factor auth</h2>
-                  <p className="text-xs vf-text-m mt-0.5">Enable TOTP to protect billing and team actions.</p>
+                  <h2 className="text-[13px] font-semibold vf-text-1">{t("security")}</h2>
+                  <p className="text-xs vf-text-m mt-0.5">{t("securityText")}</p>
                 </div>
-                <span className="text-xs vf-text-m">→</span>
               </div>
             </Card>
           </Link>
@@ -274,21 +316,21 @@ export default function SettingsPage() {
           {/* Personal info */}
           <form onSubmit={handleName}>
             <Card>
-              <h2 className="text-[13px] font-semibold vf-text-1">Personal info</h2>
+              <h2 className="text-[13px] font-semibold vf-text-1">{t("personal")}</h2>
               <div className="space-y-1.5">
-                <Label htmlFor="display_name" className="text-xs font-medium vf-text-2">Display name</Label>
+                <Label htmlFor="display_name" className="text-xs font-medium vf-text-2">{t("name")}</Label>
                 <input id="display_name" value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
-                  placeholder="Your name"
+                  placeholder={t("namePh")}
                   className="vf-input w-full" />
               </div>
               <div className="flex items-center gap-3">
                 <button type="submit" disabled={nameSaving} className="vf-btn disabled:opacity-50">
-                  {nameSaving ? "Saving…" : "Save name"}
+                  {t(nameSaving ? "saving" : "save")}
                 </button>
                 {nameOk && (
                   <span className="flex items-center gap-1 text-sm text-emerald-400">
-                    <Check className="h-4 w-4" />Saved
+                    <Check className="h-4 w-4" />{t("saved")}
                   </span>
                 )}
               </div>
@@ -298,35 +340,39 @@ export default function SettingsPage() {
           {/* Company details */}
           <form onSubmit={handleCompany}>
             <Card>
-              <h2 className="text-[13px] font-semibold vf-text-1">Company details</h2>
-              <p className="text-xs vf-text-m -mt-2">Shown on invoices and purchase orders.</p>
+              <h2 className="text-[13px] font-semibold vf-text-1">{t("company")}</h2>
+              <p className="text-xs vf-text-m -mt-2">{t("companyText")}</p>
               {[
-                { id: "company_name", label: "Company name *", placeholder: "Svensson AB",           required: true  },
-                { id: "org_number",   label: "Org number",     placeholder: "556000-0000",            required: false },
-                { id: "vat_number",   label: "VAT number",     placeholder: "SE556000000001",         required: false },
-                { id: "address",      label: "Address",        placeholder: "Storgatan 1, Stockholm", required: false },
-              ].map(({ id, label, placeholder, required }) => (
+                { id: "company_name",    placeholder: "Svensson AB",                     required: true  },
+                { id: "org_number",      placeholder: "556000-0000",                     required: false },
+                { id: "vat_number",      placeholder: "SE556000000001",                  required: false },
+                { id: "address",         placeholder: "Storgatan 1, 111 23 Stockholm",   required: false },
+                { id: "payment_details", placeholder: "Bankgiro 123-4567",               required: false, hint: true },
+                { id: "invoice_email",   placeholder: "faktura@svensson.se",             required: false, hint: true },
+              ].map(({ id, placeholder, required, hint }) => (
                 <div key={id} className="space-y-1.5">
-                  <Label htmlFor={id} className="text-xs font-medium vf-text-2">{label}</Label>
-                  <input id={id} required={required}
+                  <Label htmlFor={id} className="text-xs font-medium vf-text-2">{t(`fields.${id}`)}</Label>
+                  <input id={id} required={required} readOnly={!isOwner} type={id === "invoice_email" ? "email" : "text"}
                     value={(companyForm as Record<string, string>)[id]}
                     onChange={e => setC(id, e.target.value)}
                     placeholder={placeholder}
+                    aria-describedby={hint ? `${id}-hint` : undefined}
                     className="vf-input w-full" />
+                  {hint && <p id={`${id}-hint`} className="text-xs vf-text-m">{t(`fields.${id}_hint`)}</p>}
                 </div>
               ))}
               {companyError && (
-                <p className={cx("text-xs text-red-400 rounded-lg px-3 py-2", styles.errorMsg)}>
+                <p role="alert" className={cx("text-xs text-red-400 rounded-lg px-3 py-2", styles.errorMsg)}>
                   {companyError}
                 </p>
               )}
               <div className="flex items-center gap-3">
-                <button type="submit" disabled={companySaving} className="vf-btn disabled:opacity-50">
-                  {companySaving ? "Saving…" : "Save changes"}
-                </button>
+{isOwner ? <button type="submit" disabled={companySaving} className="vf-btn disabled:opacity-50">
+                  {t(companySaving ? "saving" : "save")}
+                </button> : <p className="text-xs vf-text-m">{t("companyOwner")}</p>}
                 {companyOk && (
                   <span className="flex items-center gap-1 text-sm text-emerald-400">
-                    <Check className="h-4 w-4" />Saved
+                    <Check className="h-4 w-4" />{t("saved")}
                   </span>
                 )}
               </div>
@@ -336,10 +382,10 @@ export default function SettingsPage() {
           {/* Change password */}
           <form onSubmit={handlePassword}>
             <Card>
-              <h2 className="text-[13px] font-semibold vf-text-1">Change password</h2>
+              <h2 className="text-[13px] font-semibold vf-text-1">{t("password")}</h2>
               {[
-                { id: "next",    label: "New password",         placeholder: "Min. 10 characters" },
-                { id: "confirm", label: "Confirm new password", placeholder: "Repeat password"   },
+                { id: "next",    label: t("pwNew"),   placeholder: t("pwNewPh") },
+                { id: "confirm", label: t("pwAgain"), placeholder: "" },
               ].map(({ id, label, placeholder }) => (
                 <div key={id} className="space-y-1.5">
                   <Label htmlFor={id} className="text-xs font-medium vf-text-2">{label}</Label>
@@ -351,17 +397,17 @@ export default function SettingsPage() {
                 </div>
               ))}
               {pwError && (
-                <p className={cx("text-xs text-red-400 rounded-lg px-3 py-2", styles.errorMsg)}>
+                <p role="alert" className={cx("text-xs text-red-400 rounded-lg px-3 py-2", styles.errorMsg)}>
                   {pwError}
                 </p>
               )}
               <div className="flex items-center gap-3">
                 <button type="submit" disabled={pwSaving} className="vf-btn disabled:opacity-50">
-                  {pwSaving ? "Updating…" : "Update password"}
+                  {t(pwSaving ? "saving" : "password")}
                 </button>
                 {pwOk && (
                   <span className="flex items-center gap-1 text-sm text-emerald-400">
-                    <Check className="h-4 w-4" />Updated
+                    <Check className="h-4 w-4" />{t("saved")}
                   </span>
                 )}
               </div>
@@ -371,22 +417,22 @@ export default function SettingsPage() {
           {/* Data & privacy — owner-only link to GDPR page */}
           {isOwner && (
             <Card>
-              <h2 className="text-[13px] font-semibold vf-text-1">Data & privacy</h2>
+              <h2 className="text-[13px] font-semibold vf-text-1">{t("data")}</h2>
               <p className="text-xs vf-text-m -mt-2">
-                Export every record for your organization, or permanently delete it.
+                {t("dataText")}
               </p>
               <div className="flex flex-wrap gap-2">
                 <a
                   href={`/${locale}/settings/gdpr`}
                   className="vf-btn vf-btn-ghost inline-flex w-fit items-center gap-2"
                 >
-                  Manage data & privacy →
+                  {t("dataGo")}
                 </a>
                 <a
                   href={`/${locale}/settings/audit`}
                   className="vf-btn vf-btn-ghost inline-flex w-fit items-center gap-2"
                 >
-                  View audit log →
+                  {t("auditGo")}
                 </a>
               </div>
             </Card>
@@ -394,13 +440,13 @@ export default function SettingsPage() {
 
           {/* Sign out */}
           <Card>
-            <h2 className="text-[13px] font-semibold vf-text-1">Sign out</h2>
-            <p className="text-xs vf-text-m -mt-2">Sign out of your Varuflow account on this device.</p>
+            <h2 className="text-[13px] font-semibold vf-text-1">{t("signOut")}</h2>
+            <p className="text-xs vf-text-m -mt-2">{t("signOutText")}</p>
             <button
               onClick={handleSettingsSignOut}
               className="vf-btn-ghost inline-flex w-fit items-center gap-2 text-red-400 hover:text-red-300"
             >
-              <LogOut className="h-4 w-4" />Sign out
+              <LogOut className="h-4 w-4" />{t("signOut")}
             </button>
           </Card>
         </>
@@ -411,8 +457,8 @@ export default function SettingsPage() {
         <div className="space-y-6">
           <Card noPad>
             <div className={cx("px-6 py-4", styles.dividerBottom)}>
-              <h2 className="text-[13px] font-semibold vf-text-1">Team members</h2>
-              <p className="text-xs vf-text-m mt-0.5">{members.length} member{members.length !== 1 ? "s" : ""}</p>
+              <h2 className="text-[13px] font-semibold vf-text-1">{t("members")}</h2>
+              <p className="text-xs vf-text-m mt-0.5">{t("memberCount", { count: members.length })}</p>
             </div>
             <div>
               {members.map((m, i) => {
@@ -425,25 +471,26 @@ export default function SettingsPage() {
                 return (
                   <div key={m.id}>
                     <div
-                      className="flex items-center justify-between px-6 py-3.5"
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-3.5"
                       style={{ borderBottom: (i < members.length - 1 || isPanelOpen) ? "1px solid var(--vf-divider)" : undefined }}>
                       <div>
-                        <p className="text-[13px] font-medium vf-text-1">User {m.user_id.slice(0, 8)}…</p>
-                        <p className="text-xs vf-text-m">Joined {new Date(m.created_at).toLocaleDateString("sv-SE")}</p>
+                        <p className="text-[13px] font-medium vf-text-1 break-all">{m.email ?? t("noEmail")}{m.user_id === myId ? ` (${t("you")})` : ""}</p>
+                        <p className="text-xs vf-text-m">{t("joined", { date: format.dateTime(new Date(m.created_at), { dateStyle: "medium" }) })}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        {isOwner ? (
+                        {isOwner && m.user_id !== myId ? (
                           <select
                             value={m.role}
+                            aria-label={t("roleOf", { name: m.email ?? t("thisPerson") })}
                             onChange={e => handleRoleChange(m.id, e.target.value)}
                             className="vf-input text-xs h-8 py-0 w-auto pr-7">
-                            <option value="OWNER">Owner</option>
-                            <option value="ADMIN">Admin</option>
-                            <option value="MEMBER">Member</option>
+                            <option value="OWNER">{t("roles.OWNER")}</option>
+                            <option value="ADMIN">{t("roles.ADMIN")}</option>
+                            <option value="MEMBER">{t("roles.MEMBER")}</option>
                           </select>
                         ) : (
                           <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-medium vf-text-m capitalize", styles.roleBadge)}>
-                            {m.role.toLowerCase()}
+                            {t(`roles.${m.role}`)}
                           </span>
                         )}
                         {/* Module assignment button — only for MEMBERs, only for owners/admins */}
@@ -456,14 +503,14 @@ export default function SettingsPage() {
                                 ? "bg-indigo-500/15 text-indigo-400"
                                 : "vf-text-m hover:vf-text-2",
                             ), styles.iconBtn)}
-                            title="Assign modules">
+                            title={t("modules")} aria-expanded={isPanelOpen}>
                             <Settings2 className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Modules</span>
+                            <span className="hidden sm:inline">{t("modules")}</span>
                             <ChevronDown className={cn("h-3 w-3 transition-transform", isPanelOpen && "rotate-180")} />
                           </button>
                         )}
-                        {isOwner && (
-                          <button onClick={() => handleRemove(m.id)}
+                        {isOwner && m.user_id !== myId && (
+                          <button onClick={() => handleRemove(m)} aria-label={t("remove", { name: m.email ?? t("thisPerson") })}
                             className={cx("h-7 w-7 flex items-center justify-center rounded-lg vf-text-m hover:text-red-400 transition-colors", styles.iconBtn)}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -476,16 +523,16 @@ export default function SettingsPage() {
                       <div className="px-6 py-4 space-y-3"
                         style={{ background: "var(--vf-bg-elevated)", borderBottom: i < members.length - 1 ? "1px solid var(--vf-divider)" : undefined }}>
                         <div className="flex items-center gap-3">
-                          <span className="text-[12px] font-medium vf-text-2">Access mode</span>
+                          <span className="text-[12px] font-medium vf-text-2">{t("access")}</span>
                           <div className={cx("flex rounded-lg overflow-hidden", styles.modeToggle)}>
                             {(["ALL", "RESTRICTED"] as const).map((opt) => (
-                              <button key={opt}
+                              <button key={opt} type="button" aria-pressed={mode === opt}
                                 onClick={() => setModuleAccessMode(s => ({ ...s, [m.id]: opt }))}
                                 className={cn(
                                   "px-3 py-1.5 text-[11px] font-semibold transition-colors",
                                   mode === opt ? "bg-indigo-500 text-white" : "vf-text-m hover:vf-text-2"
                                 )}>
-                                {opt === "ALL" ? "Full access" : "Restricted"}
+                                {t(opt === "ALL" ? "accessAll" : "accessSome")}
                               </button>
                             ))}
                           </div>
@@ -494,7 +541,7 @@ export default function SettingsPage() {
                         {mode === "RESTRICTED" && (
                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                             {planMods.length === 0 && !mdata && (
-                              <p className="text-xs vf-text-m col-span-3">Loading…</p>
+                              <p className="text-xs vf-text-m col-span-3">{t("loading")}</p>
                             )}
                             {planMods.map((mod) => (
                               <label key={mod} className={cx(cn(
@@ -510,7 +557,7 @@ export default function SettingsPage() {
                                       : [...checked, mod],
                                   }))}
                                   className="accent-indigo-500" />
-                                <span className="capitalize">{mod}</span>
+                                <span>{t.has(`module.${mod}`) ? t(`module.${mod}`) : mod}</span>
                               </label>
                             ))}
                           </div>
@@ -521,12 +568,12 @@ export default function SettingsPage() {
                             onClick={() => handleSaveModules(m.id)}
                             disabled={moduleSaving}
                             className="vf-btn text-xs h-8 disabled:opacity-50">
-                            {moduleSaving ? "Saving…" : "Save"}
+                            {t(moduleSaving ? "saving" : "save")}
                           </button>
                           <button
                             onClick={() => setModulePanel(null)}
                             className="text-xs vf-text-m hover:vf-text-2 transition-colors">
-                            Cancel
+                            {t("cancel")}
                           </button>
                         </div>
                       </div>
@@ -537,30 +584,38 @@ export default function SettingsPage() {
             </div>
           </Card>
 
+          {waiting && (
+            <Card>
+              <SecondFactorForm need={waiting.need} onCode={waiting.again} />
+            </Card>
+          )}
+          {setup && <TurnOnSecondFactor />}
+          {inviteError && <p role="alert" className="text-sm text-red-500">{inviteError}</p>}
+
           {isOwner && (
             <form onSubmit={handleInvite}>
               <Card>
                 <h2 className="text-[13px] font-semibold vf-text-1 flex items-center gap-2">
-                  <UserPlus className="h-4 w-4 text-indigo-400" />Invite team member
+                  <UserPlus className="h-4 w-4 text-indigo-400" />{t("invite")}
                 </h2>
-                <div className="flex gap-3">
-                  <input type="email" required placeholder="colleague@company.se"
+                <p className="text-xs vf-text-m">{t("inviteText")}</p>
+                <div className="flex flex-wrap gap-3">
+                  <input type="email" required aria-label={t("inviteEmail")} placeholder="kollega@foretag.se"
                     value={inviteEmail} onChange={e => setInviteEmail(e.target.value)}
-                    className="vf-input flex-1" />
-                  <select value={inviteRole} onChange={e => setInviteRole(e.target.value)}
+                    className="vf-input flex-1 min-w-[12rem]" />
+                  <select aria-label={t("role")} value={inviteRole} onChange={e => setInviteRole(e.target.value)}
                     className="vf-input w-auto">
-                    <option value="MEMBER">Member</option>
-                    <option value="ADMIN">Admin</option>
+                    <option value="MEMBER">{t("roles.MEMBER")}</option>
+                    <option value="ADMIN">{t("roles.ADMIN")}</option>
                   </select>
                 </div>
-                {inviteError && <p className="text-xs text-red-400">{inviteError}</p>}
                 <div className="flex items-center gap-3">
                   <button type="submit" disabled={inviting} className="vf-btn disabled:opacity-50">
-                    {inviting ? "Inviting…" : "Send invite"}
+                    {t(inviting ? "sending" : "inviteGo")}
                   </button>
                   {inviteOk && (
                     <span className="flex items-center gap-1 text-sm text-emerald-400">
-                      <Check className="h-4 w-4" />Invited
+                      <Check className="h-4 w-4" />{t("invited")}
                     </span>
                   )}
                 </div>
@@ -570,97 +625,24 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === "billing"       && <BillingTab plan={me?.organization.plan ?? "FREE"} />}
+      {tab === "billing"       && (
+        <>
+          <Plans org={me.organization} isOwner={isOwner} onChange={loadMe} />
+          {isOwner && me.organization.plan !== "FREE" && (
+            <Link href="/settings/billing" className="text-sm vf-text-2 underline underline-offset-4">{t("pauseGo")}</Link>
+          )}
+        </>
+      )}
       {tab === "integrations"  && <IntegrationsTab />}
       {tab === "notifications" && <NotificationsTab />}
     </div>
   );
 }
 
-/* ── Billing tab ─────────────────────────────────────────────────────────── */
-function BillingTab({ plan }: { plan: string }) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState<string | null>(null);
-
-  async function handleUpgrade() {
-    setLoading(true); setError(null);
-    try {
-      const res = await api.post<{ url: string }>("/api/billing/checkout", {});
-      window.location.href = res.url;
-    } catch (e: unknown) { setError((e as Error).message ?? "Failed to open checkout"); }
-    finally { setLoading(false); }
-  }
-
-  async function handlePortal() {
-    setLoading(true); setError(null);
-    try {
-      const res = await api.post<{ url: string }>("/api/billing/portal", {});
-      window.location.href = res.url;
-    } catch (e: unknown) { setError((e as Error).message ?? "Failed to open portal"); }
-    finally { setLoading(false); }
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="vf-section p-6 space-y-5" >
-        <h2 className="text-[13px] font-semibold vf-text-1 flex items-center gap-2">
-          <CreditCard className="h-4 w-4 text-indigo-400" />Subscription
-        </h2>
-
-        <div className="flex items-center gap-3">
-          <span className={cn(
-            "rounded-full px-3 py-1 text-sm font-semibold",
-            plan === "ENTERPRISE"
-              ? "text-white"
-              : plan === "PRO"
-              ? "bg-indigo-600 text-white"
-              : "vf-text-m"
-          )}
-            style={
-              plan === "ENTERPRISE"
-                ? { background: "linear-gradient(135deg, #F59E0B, #D97706)" }
-                : plan !== "PRO"
-                ? { background: "var(--vf-bg-elevated)", border: "1px solid var(--vf-border-strong)" }
-                : {}
-            }>
-            {plan === "ENTERPRISE" ? "Enterprise" : plan === "PRO" ? "Professional" : "Starter — 14-day trial"}
-          </span>
-          {(plan === "PRO" || plan === "ENTERPRISE") && (
-            <span className="text-sm vf-text-m">All features unlocked</span>
-          )}
-        </div>
-
-        {plan === "FREE" && (
-          <div className={cx("rounded-xl p-4 space-y-3", styles.brandCard)}>
-            <p className="text-sm font-medium text-indigo-400">Your 14-day trial has ended</p>
-            <p className="text-xs vf-text-2">Upgrade to continue using all features.</p>
-            <ul className="space-y-1.5">
-              {["Unlimited invoices & customers", "Up to 10,000 products", "Fortnox integration", "Advanced analytics", "Priority support"].map(f => (
-                <li key={f} className="flex items-center gap-2 text-sm vf-text-2">
-                  <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />{f}
-                </li>
-              ))}
-            </ul>
-            <button onClick={handleUpgrade} disabled={loading} className="vf-btn disabled:opacity-50">
-              {loading ? "Loading…" : "Upgrade to Starter — 499 kr/mo"}
-            </button>
-          </div>
-        )}
-
-        {(plan === "PRO" || plan === "ENTERPRISE") && (
-          <button onClick={handlePortal} disabled={loading} className="vf-btn-ghost disabled:opacity-50">
-            {loading ? "Loading…" : "Manage subscription"}
-          </button>
-        )}
-
-        {error && <p className="text-xs text-red-400">{error}</p>}
-      </div>
-    </div>
-  );
-}
-
 /* ── Integrations tab ────────────────────────────────────────────────────── */
 function IntegrationsTab() {
+  const t = useTranslations("account");
+  const [error, setError] = useState<string | null>(null);
   const [status, setStatus]   = useState<{ connected: boolean; token_expiry?: string } | null>(null);
   const [syncing, setSyncing] = useState<"invoices" | "customers" | null>(null);
   const [loading, setLoading] = useState(true);
@@ -671,15 +653,22 @@ function IntegrationsTab() {
   }, []);
 
   async function handleConnect() {
-    window.location.href = `${process.env.NEXT_PUBLIC_API_URL ?? ""}/api/integrations/fortnox/connect`;
+    setError(null);
+    try {
+      // Asked for with the login; a plain link to the server has none.
+      const { url } = await api.post<{ url: string }>("/api/integrations/fortnox/connect", {});
+      window.location.assign(url);
+    } catch (e: unknown) {
+      setError((e as { status?: number }).status === 503 ? t("fortnoxOff") : (e as Error).message);
+    }
   }
 
   async function handleDisconnect() {
-    if (!confirm("Disconnect Fortnox?")) return;
+    if (!confirm(t("fortnoxAsk"))) return;
     try {
       await api.delete("/api/integrations/fortnox/disconnect");
       setStatus({ connected: false });
-      toast.success("Fortnox disconnected");
+      toast.success(t("fortnoxGone"));
     } catch (e: unknown) { toast.error((e as Error).message); }
   }
 
@@ -687,7 +676,8 @@ function IntegrationsTab() {
     setSyncing(type);
     try {
       const res = await api.post<{ synced: number; errors: string[] }>(`/api/integrations/fortnox/sync-${type}`, {});
-      toast.success(`Synced ${res.synced} ${type}${res.errors.length ? ` (${res.errors.length} errors)` : ""}`);
+      if (res.errors.length) toast.warning(t("syncedSome", { count: res.synced, errors: res.errors.length }));
+      else toast.success(t("synced", { count: res.synced }));
     } catch (e: unknown) { toast.error((e as Error).message); }
     finally { setSyncing(null); }
   }
@@ -702,18 +692,18 @@ function IntegrationsTab() {
             </div>
             <div>
               <h2 className="text-[13px] font-semibold vf-text-1">Fortnox</h2>
-              <p className="text-xs vf-text-m">Swedish accounting software</p>
+              <p className="text-xs vf-text-m">{t("fortnoxWhat")}</p>
             </div>
           </div>
           {loading ? (
             <div className="h-8 w-24 skeleton rounded-lg" />
           ) : status?.connected ? (
             <span className={cx("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-emerald-400", styles.statusConnected)}>
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse-dot" />Connected
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse-dot" />{t("connected")}
             </span>
           ) : (
             <span className={cx("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium vf-text-m", styles.roleBadge)}>
-              Not connected
+              {t("notConnected")}
             </span>
           )}
         </div>
@@ -721,35 +711,34 @@ function IntegrationsTab() {
         {status?.connected ? (
           <div className="space-y-3">
             <p className="text-sm vf-text-2">
-              Sync your data between Varuflow and Fortnox.
-              {status.token_expiry && ` Token expires: ${new Date(status.token_expiry).toLocaleDateString("sv-SE")}`}
+              {t("fortnoxOn")}
             </p>
             <div className="flex flex-wrap gap-2">
               <button disabled={syncing === "invoices"} onClick={() => handleSync("invoices")}
                 className="vf-btn-ghost text-xs disabled:opacity-50">
                 <RefreshCw className={cn("h-3.5 w-3.5", syncing === "invoices" ? "animate-spin" : "")} />
-                {syncing === "invoices" ? "Syncing…" : "Push invoices → Fortnox"}
+                {t(syncing === "invoices" ? "syncing" : "pushInvoices")}
               </button>
               <button disabled={syncing === "customers"} onClick={() => handleSync("customers")}
                 className="vf-btn-ghost text-xs disabled:opacity-50">
                 <RefreshCw className={cn("h-3.5 w-3.5", syncing === "customers" ? "animate-spin" : "")} />
-                {syncing === "customers" ? "Syncing…" : "Pull customers ← Fortnox"}
+                {t(syncing === "customers" ? "syncing" : "pullCustomers")}
               </button>
               <button onClick={handleDisconnect}
                 className={cx("ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 h-9 text-xs text-red-400 hover:bg-red-500/10 transition-colors", styles.disconnectBtn)}>
-                <Link2Off className="h-3.5 w-3.5" />Disconnect
+                <Link2Off className="h-3.5 w-3.5" />{t("disconnect")}
               </button>
             </div>
           </div>
         ) : (
           <div className="space-y-3">
             <p className="text-sm vf-text-2">
-              Connect Fortnox to automatically sync invoices and import customers.
-              Requires a Fortnox account with the bookkeeping add-on.
+              {t("fortnoxText")}
             </p>
             <button onClick={handleConnect} className="vf-btn">
-              <Link2 className="h-4 w-4" />Connect Fortnox
+              <Link2 className="h-4 w-4" />{t("fortnoxGo")}
             </button>
+            {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           </div>
         )}
       </div>
@@ -765,6 +754,7 @@ interface PushPrefs {
 }
 
 function NotificationsTab() {
+  const t = useTranslations("account");
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(
     typeof Notification === "undefined" ? "unsupported" : Notification.permission
   );
@@ -791,7 +781,7 @@ function NotificationsTab() {
       setPrefs(result);
     } catch {
       setPrefs(prefs);
-      toast.error("Failed to update preference");
+      toast.error(t("notSaved"));
     } finally {
       setSavingKey(null);
     }
@@ -803,14 +793,14 @@ function NotificationsTab() {
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
-      if (result === "granted") toast.success("Notifications enabled");
+      if (result === "granted") toast.success(t("pushOn"));
     } finally { setRequesting(false); }
   }
 
   const prefRows: { key: keyof PushPrefs; title: string; hint: string }[] = [
-    { key: "push_overdue_enabled",      title: "Overdue invoices",     hint: "Push 1 day after an invoice's due date." },
-    { key: "push_stockout_enabled",     title: "Stock running out",    hint: "Push when a product will run out within 7 days." },
-    { key: "push_portal_order_enabled", title: "New portal orders",    hint: "Push when a B2B customer places an order." },
+    { key: "push_overdue_enabled",      title: t("push.push_overdue_enabled"), hint: t("push.push_overdue_enabled_hint") },
+    { key: "push_stockout_enabled",     title: t("push.push_stockout_enabled"), hint: t("push.push_stockout_enabled_hint") },
+    { key: "push_portal_order_enabled", title: t("push.push_portal_order_enabled"), hint: t("push.push_portal_order_enabled_hint") },
   ];
 
   return (
@@ -821,14 +811,14 @@ function NotificationsTab() {
             <Bell className="h-4 w-4 text-indigo-400" />
           </div>
           <div>
-            <h2 className="text-[13px] font-semibold vf-text-1">Push notifications</h2>
-            <p className="text-xs vf-text-m">Overdue invoices, low stock, payment confirmations</p>
+            <h2 className="text-[13px] font-semibold vf-text-1">{t("pushTitle")}</h2>
+            <p className="text-xs vf-text-m">{t("pushText")}</p>
           </div>
         </div>
 
         {permission === "unsupported" && (
           <div className={cx("rounded-xl px-4 py-3 text-sm text-amber-300", styles.warningBanner)}>
-            Your browser doesn&apos;t support push notifications.
+            {t("pushNone")}
           </div>
         )}
         {permission === "granted" && (
@@ -837,28 +827,28 @@ function NotificationsTab() {
               <Check className="h-4 w-4 text-emerald-400" />
             </span>
             <div>
-              <p className="text-sm font-semibold text-emerald-400">Notifications enabled</p>
-              <p className="text-xs text-emerald-500/70">You&apos;ll receive alerts for key events.</p>
+              <p className="text-sm font-semibold text-emerald-400">{t("pushOn")}</p>
+              
             </div>
           </div>
         )}
         {permission === "denied" && (
           <div className={cx("rounded-xl px-4 py-3 text-sm text-red-400", styles.errorMsg)}>
-            Notifications are blocked. Click the lock icon in your browser&apos;s address bar to allow them.
+            {t("pushBlocked")}
           </div>
         )}
         {permission === "default" && (
           <button onClick={handleEnable} disabled={requesting} className="vf-btn disabled:opacity-50">
-            {requesting ? "Requesting…" : "Enable notifications"}
+            {t(requesting ? "loading" : "pushGo")}
           </button>
         )}
 
         <div className={cx("space-y-3 pt-2", styles.divider)}>
-          <p className="text-[10px] font-semibold uppercase tracking-widest vf-text-m">
-            Which events should trigger a push?
+          <p className="text-xs font-semibold vf-text-2">
+            {t("pushWhich")}
           </p>
           {prefs === null ? (
-            <p className="text-xs vf-text-m">Loading…</p>
+            <p className="text-xs vf-text-m">{t("loading")}</p>
           ) : (
             prefRows.map(({ key, title, hint }) => (
               <label
@@ -872,6 +862,7 @@ function NotificationsTab() {
                 <button
                   type="button"
                   role="switch"
+                  aria-label={title}
                   aria-checked={prefs[key]}
                   onClick={() => togglePref(key)}
                   disabled={savingKey === key}
@@ -901,14 +892,14 @@ function NotificationsTab() {
           <div className={cx("flex h-9 w-9 items-center justify-center rounded-xl", styles.brandIcon)}>
             <Smartphone className="h-4 w-4 text-indigo-400" />
           </div>
-          <h2 className="text-[13px] font-semibold vf-text-1">Install app</h2>
+          <h2 className="text-[13px] font-semibold vf-text-1">{t("install")}</h2>
         </div>
         <p className="text-sm vf-text-2">
-          Add Varuflow to your home screen for a native-like experience with offline access.
+          {t("installText")}
         </p>
         <p className="text-xs vf-text-m">
-          On Chrome/Edge: look for the install icon (⊕) in the address bar.<br />
-          On iOS Safari: tap Share → Add to Home Screen.
+          {t("installChrome")}<br />
+          {t("installSafari")}
         </p>
       </div>
     </div>
@@ -922,6 +913,8 @@ interface NightlySummarySettings {
 }
 
 function NightlySummaryCard() {
+  const t = useTranslations("account");
+  const n = useTranslations("settings.nightly_summary");
   const [state, setState] = useState<NightlySummarySettings | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -946,7 +939,7 @@ function NightlySummaryCard() {
       setState(saved);
     } catch (e) {
       setState(prev);
-      toast.error((e as Error).message || "Could not save nightly summary settings");
+      toast.error((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -959,25 +952,26 @@ function NightlySummaryCard() {
           <Bell className="h-4 w-4 text-indigo-400" />
         </div>
         <div>
-          <h2 className="text-[13px] font-semibold vf-text-1">Nightly business summary</h2>
+          <h2 className="text-[13px] font-semibold vf-text-1">{n("title")}</h2>
           <p className="text-xs vf-text-m">
-            Daily email with revenue, orders, low stock, overdue invoices, and an AI insight.
+            {n("description")}
           </p>
         </div>
       </div>
 
       {state === null ? (
-        <p className="text-xs vf-text-m">Loading…</p>
+        <p className="text-xs vf-text-m">{t("loading")}</p>
       ) : (
         <>
           <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
             <span className="flex-1">
-              <span className="text-sm vf-text-1 block">Send nightly summary</span>
-              <span className="text-xs vf-text-m">Delivered to the org owner&apos;s email.</span>
+              <span className="text-sm vf-text-1 block">{n("toggle_label")}</span>
+              <span className="text-xs vf-text-m">{n("toggle_hint")}</span>
             </span>
             <button
               type="button"
               role="switch"
+              aria-label={n("toggle_label")}
               aria-checked={state.enabled}
               onClick={() => save({ enabled: !state.enabled })}
               disabled={saving}
@@ -998,7 +992,7 @@ function NightlySummaryCard() {
 
           <div className={cx("flex items-center gap-3 pt-3", styles.divider)}>
             <Label htmlFor="nightly-summary-time" className="text-sm vf-text-1 flex-1">
-              Send at (Europe/Stockholm)
+              {n("time_label")}
             </Label>
             <input
               id="nightly-summary-time"
@@ -1012,7 +1006,7 @@ function NightlySummaryCard() {
             />
           </div>
           <p className="text-[11px] vf-text-m">
-            Times are snapped to the nearest 15 minutes to match the delivery window.
+            {n("time_hint")}
           </p>
         </>
       )}

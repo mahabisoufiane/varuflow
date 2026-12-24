@@ -18,7 +18,7 @@ from .anomaly_notification import AnomalyNotification
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/anomalies", tags=["anomaly-notifications"], dependencies=[Depends(require_module("ai"))])
+router = APIRouter(prefix="/api/anomaly-notifications", tags=["anomaly-notifications"], dependencies=[Depends(require_module("ai"))])
 
 
 def _org_id(ctx: tuple) -> uuid.UUID:

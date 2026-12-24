@@ -249,7 +249,7 @@ async def create_report(
 
     row = ExpenseReport(
         org_id=member.org_id,
-        created_by_user_id=uuid.UUID(user["user_id"]),
+        created_by_user_id=uuid.UUID(str(user["user_id"])),
         title=title,
         currency=currency,
         status=ExpenseReportStatus.DRAFT,
@@ -319,7 +319,7 @@ async def update_report(
 ):
     user, member = ctx
     row = await _load(db, report_id=report_id, org_id=member.org_id)
-    actor_uid = uuid.UUID(user["user_id"])
+    actor_uid = uuid.UUID(str(user["user_id"]))
     _require_author_or_owner(row, member, actor_uid)
 
     current = _status_str(row)
@@ -372,7 +372,7 @@ async def delete_report(
 ):
     user, member = ctx
     row = await _load(db, report_id=report_id, org_id=member.org_id)
-    actor_uid = uuid.UUID(user["user_id"])
+    actor_uid = uuid.UUID(str(user["user_id"]))
     _require_author_or_owner(row, member, actor_uid)
 
     current = _status_str(row)
@@ -411,7 +411,7 @@ async def add_item(
 ):
     user, member = ctx
     row = await _load(db, report_id=report_id, org_id=member.org_id)
-    actor_uid = uuid.UUID(user["user_id"])
+    actor_uid = uuid.UUID(str(user["user_id"]))
     _require_author_or_owner(row, member, actor_uid)
 
     current = _status_str(row)
@@ -483,7 +483,7 @@ async def remove_item(
 ):
     user, member = ctx
     row = await _load(db, report_id=report_id, org_id=member.org_id)
-    actor_uid = uuid.UUID(user["user_id"])
+    actor_uid = uuid.UUID(str(user["user_id"]))
     _require_author_or_owner(row, member, actor_uid)
 
     current = _status_str(row)
@@ -527,7 +527,7 @@ async def submit_report(
 ):
     user, member = ctx
     row = await _load(db, report_id=report_id, org_id=member.org_id)
-    actor_uid = uuid.UUID(user["user_id"])
+    actor_uid = uuid.UUID(str(user["user_id"]))
     _require_author_or_owner(row, member, actor_uid)
 
     # Empty reports can't be submitted — force at least one item.
@@ -574,7 +574,7 @@ async def approve_report(
 
     await _transition(row, to_status=svc_100.STATUS_APPROVED)
     row.decided_at = datetime.now(timezone.utc)
-    row.decided_by_user_id = uuid.UUID(user["user_id"])
+    row.decided_by_user_id = uuid.UUID(str(user["user_id"]))
     row.review_note = review_note
 
     await log_action(
@@ -610,7 +610,7 @@ async def reject_report(
 
     await _transition(row, to_status=svc_100.STATUS_REJECTED)
     row.decided_at = datetime.now(timezone.utc)
-    row.decided_by_user_id = uuid.UUID(user["user_id"])
+    row.decided_by_user_id = uuid.UUID(str(user["user_id"]))
     row.review_note = review_note
 
     await log_action(

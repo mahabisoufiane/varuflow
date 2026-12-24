@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -15,8 +16,13 @@ from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.features.ai.voice_shortcut import VoiceShortcut
 from app.middleware.plan_check import require_module
+from app.features.auth.organization import Organization
+from app.services.local_time import local_today
+from app.services.sales_figures import collected, low_stock_count
 
 logger = logging.getLogger(__name__)
+
+STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
 router = APIRouter(prefix="/api/voice-shortcuts", tags=["voice-shortcuts"], dependencies=[Depends(require_module("ai"))])
 
@@ -192,62 +198,50 @@ async def trigger_shortcut(
             raise HTTPException(status_code=400, detail="Voice shortcut is inactive")
 
         now = datetime.now(timezone.utc)
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_start = datetime.combine(local_today(), time.min, STOCKHOLM)
 
         action = shortcut.action_type
         spoken_response: str
 
         if action == "today_revenue":
-            row = await db.execute(
-                text(
-                    "SELECT COALESCE(SUM(total_amount), 0) FROM invoices "
-                    "WHERE org_id = :org_id AND status = 'paid' "
-                    "AND updated_at >= :start AND deleted_at IS NULL"
-                ),
-                {"org_id": str(org_id), "start": today_start},
-            )
-            amount = float(row.scalar() or 0)
-            spoken_response = f"Today's revenue is {amount:.0f} SEK"
+            currency = await db.scalar(select(Organization.base_currency).where(Organization.id == org_id)) or "SEK"
+            today = local_today()
+            amount = await collected(db, org_id, today, today)
+            spoken_response = f"Today's revenue is {amount:.0f} {currency}"
 
         elif action == "today_bookings":
             row = await db.execute(
                 text(
-                    "SELECT COUNT(*) FROM bookings "
-                    "WHERE org_id = :org_id AND start_time >= :start AND deleted_at IS NULL"
+                    "SELECT COUNT(*) FROM appointments "
+                    "WHERE org_id = :org_id AND status NOT IN ('cancelled', 'no_show') "
+                    "AND start_time >= :start AND start_time < :end"
                 ),
-                {"org_id": str(org_id), "start": today_start},
+                {"org_id": str(org_id), "start": today_start, "end": today_start + timedelta(days=1)},
             )
             count = int(row.scalar() or 0)
             spoken_response = f"You have {count} booking{'s' if count != 1 else ''} today"
 
         elif action == "low_stock":
-            row = await db.execute(
-                text(
-                    "SELECT COUNT(*) FROM stock_levels "
-                    "WHERE org_id = :org_id AND quantity <= reorder_point"
-                ),
-                {"org_id": str(org_id)},
-            )
-            count = int(row.scalar() or 0)
+            count = await low_stock_count(db, org_id)
             spoken_response = f"{count} product{'s are' if count != 1 else ' is'} running low on stock"
 
         elif action == "next_appointment":
             row = await db.execute(
                 text(
-                    "SELECT b.start_time, c.name "
-                    "FROM bookings b "
+                    "SELECT b.start_time, c.company_name "
+                    "FROM appointments b "
                     "LEFT JOIN customers c ON c.id = b.customer_id "
                     "WHERE b.org_id = :org_id AND b.start_time >= :now "
-                    "AND b.deleted_at IS NULL "
+                    "AND b.status NOT IN ('cancelled', 'no_show') "
                     "ORDER BY b.start_time ASC LIMIT 1"
                 ),
                 {"org_id": str(org_id), "now": now},
             )
             appt = row.fetchone()
             if appt:
-                customer = appt.name or "a customer"
+                customer = appt.company_name or "a customer"
                 start_time: datetime = appt.start_time
-                spoken_response = f"Your next appointment is with {customer} at {start_time.strftime('%H:%M')}"
+                spoken_response = f"Your next appointment is with {customer} at {start_time.astimezone(STOCKHOLM).strftime('%H:%M')}"
             else:
                 spoken_response = "You have no upcoming appointments"
 

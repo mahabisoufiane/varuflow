@@ -300,7 +300,7 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Country-Code", "X-Request-ID", "X-Confirm-Delete", "X-Admin-Key"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With", "X-Country-Code", "X-Request-ID", "X-Confirm-Delete", "X-Admin-Key", "X-TOTP-Code", "X-Branch-Org-Id"],
     expose_headers=["X-Country-Code", "X-Request-ID"],
     max_age=3600,
 )
@@ -361,6 +361,7 @@ async def _log_requests(request: Request, call_next):
 # router's except block.
 from fastapi.exception_handlers import http_exception_handler as _default_http_handler  # noqa: E402
 from starlette.exceptions import HTTPException as _StarletteHTTPException  # noqa: E402
+from app.middleware.known_errors import known_answer  # noqa: E402
 
 
 @app.exception_handler(_StarletteHTTPException)
@@ -376,6 +377,9 @@ async def _logged_http_exception_handler(request: Request, exc: _StarletteHTTPEx
             origin,
             exc_info=origin if origin is not None else None,
         )
+        known = known_answer(origin) if exc.status_code == 500 else None
+        if known:
+            exc = _StarletteHTTPException(status_code=known[0], detail=known[1])
     return await _default_http_handler(request, exc)
 
 
@@ -398,9 +402,10 @@ async def _global_exception_handler(request: Request, exc: Exception) -> JSONRes
         headers["Access-Control-Allow-Credentials"] = "true"
         headers["Vary"] = "Origin"
 
+    status_code, detail = known_answer(exc) or (500, "Internal server error")
     return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error", "request_id": request_id},
+        status_code=status_code,
+        content={"detail": detail, "request_id": request_id},
         headers=headers,
     )
 

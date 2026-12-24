@@ -4,10 +4,12 @@
 
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useTheme } from "@/components/ui/ThemeProvider";
 import { useEffect, useState } from "react";
 
 export default function ThemeToggle() {
+  const t = useTranslations("app.shell");
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -21,7 +23,7 @@ export default function ThemeToggle() {
     <button
       type="button"
       onClick={() => setTheme(isDark ? "light" : "dark")}
-      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={isDark ? t("lightMode") : t("darkMode")}
       className="relative flex h-9 w-20 items-center rounded-full border transition-all duration-300"
       style={{
         background: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)",

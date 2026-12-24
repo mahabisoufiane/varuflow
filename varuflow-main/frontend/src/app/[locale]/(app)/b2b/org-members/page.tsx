@@ -22,16 +22,16 @@ interface OrgMember {
   member_name?: string;
   role: MemberRole;
   is_active: boolean;
-  joined_at: string;
+  joined_at: string | null;
 }
 
 interface Approval {
   id: string;
-  po_id: string;
-  requested_by: string;
+  buyer_po_id: string;
+  requested_by_member_id: string | null;
   status: string;
-  reviewed_by?: string;
-  reviewed_at?: string;
+  reviewed_by_member_id: string | null;
+  reviewed_at: string | null;
 }
 
 const roleBadgeVariant: Record<MemberRole, "default" | "secondary" | "outline"> = {
@@ -98,6 +98,11 @@ export default function OrgMembersPage() {
     }
   }
 
+  function memberLabel(id: string | null) {
+    if (!id) return "—";
+    return members.find((m) => m.id === id)?.member_email ?? truncate(id);
+  }
+
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     if (!customerId) { setInviteError("Load a customer first"); return; }
@@ -124,7 +129,7 @@ export default function OrgMembersPage() {
     if (!customerId) return;
     setMembersError("");
     try {
-      await api.post(`/api/customer-org/${customerId}/members/${memberId}/deactivate`, {});
+      await api.delete(`/api/customer-org/${customerId}/members/${memberId}`);
       await loadMembers(customerId);
     } catch (e: unknown) {
       setMembersError(e instanceof Error ? e.message : "Failed to deactivate member");
@@ -138,7 +143,7 @@ export default function OrgMembersPage() {
     if (!customerId) return;
     setApprovalsError("");
     try {
-      await api.post(`/api/customer-org/${customerId}/approvals/${approvalId}/${action}`, {});
+      await api.post(`/api/customer-org/approvals/${approvalId}/${action}`, {});
       await loadApprovals(customerId);
     } catch (e: unknown) {
       setApprovalsError(e instanceof Error ? e.message : `Failed to ${action}`);
@@ -217,7 +222,7 @@ export default function OrgMembersPage() {
                       </span>
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {new Date(m.joined_at).toLocaleDateString()}
+                      {m.joined_at ? new Date(m.joined_at).toLocaleDateString() : "—"}
                     </TableCell>
                     <TableCell>
                       {m.is_active && (
@@ -312,10 +317,10 @@ export default function OrgMembersPage() {
                 {approvals.map((appr) => (
                   <TableRow key={appr.id}>
                     <TableCell className="font-mono text-xs">
-                      {truncate(appr.po_id)}
+                      {truncate(appr.buyer_po_id)}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {appr.requested_by}
+                      {memberLabel(appr.requested_by_member_id)}
                     </TableCell>
                     <TableCell>
                       <Badge
@@ -331,7 +336,7 @@ export default function OrgMembersPage() {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {appr.reviewed_by ?? "—"}
+                      {memberLabel(appr.reviewed_by_member_id)}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       {appr.reviewed_at

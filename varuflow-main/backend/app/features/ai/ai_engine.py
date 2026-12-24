@@ -322,30 +322,15 @@ async def get_action_cards(
         # impact/meta.amount still showed the gross). Matches the
         # `remaining` pattern used by send_payment_reminder and
         # invoicing.create_payment_link.
-        paid_by_invoice: dict[uuid.UUID, Decimal] = {}
-        if overdue_invoices:
-            from app.features.invoicing.models import Payment as _Payment
-            inv_ids = [i.id for i in overdue_invoices]
-            pay_rows = await db.execute(
-                select(
-                    _Payment.invoice_id,
-                    func.coalesce(func.sum(_Payment.amount), 0),
-                )
-                .where(
-                    _Payment.invoice_id.in_(inv_ids),
-                    _Payment.org_id == org_id,
-                )
-                .group_by(_Payment.invoice_id)
-            )
-            for inv_id, total in pay_rows.all():
-                paid_by_invoice[inv_id] = Decimal(str(total or 0))
+        from app.services.invoice_balance import amount_due, settled_by_invoice
+        settled = await settled_by_invoice(db, [i.id for i in overdue_invoices])
 
         for inv in overdue_invoices:
             # Outstanding = gross − partial payments. Skip fully-paid
             # invoices that haven't been marked PAID yet (edge case;
             # defence-in-depth since such invoices shouldn't appear on
             # the late-payer dashboard).
-            remaining = Decimal(inv.total_sek) - paid_by_invoice.get(inv.id, Decimal("0"))
+            remaining = amount_due(inv, *settled[inv.id])
             if remaining <= 0:
                 continue
             remaining_f = float(remaining)
@@ -575,12 +560,8 @@ async def send_payment_reminder(
     # already paid 7 000 SEK is a serious trust / dispute risk and has
     # been the source of support escalations. Matches the `remaining`
     # computation in invoicing.create_payment_link.
-    from app.features.invoicing.models import Payment as _Payment
-    paid_so_far = await db.scalar(
-        select(func.coalesce(func.sum(_Payment.amount), 0))
-        .where(_Payment.invoice_id == inv.id, _Payment.org_id == org_id)
-    ) or 0
-    remaining = float(inv.total_sek) - float(paid_so_far)
+    from app.services.invoice_balance import invoice_due
+    remaining = float(await invoice_due(db, inv))
     if remaining <= 0:
         # Fully paid — shouldn't have reached this branch (status would
         # normally be PAID) but guard anyway so we don't demand payment
@@ -601,6 +582,7 @@ async def send_payment_reminder(
             days_overdue=days_overdue,
             payment_url=inv.stripe_payment_link_url,
             org_name=org_name,
+            currency=inv.currency,
         )
     except Exception:
         sent = False

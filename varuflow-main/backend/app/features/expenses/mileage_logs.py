@@ -228,7 +228,7 @@ async def create_log(
 
     row = MileageLog(
         org_id=member.org_id,
-        created_by_user_id=uuid.UUID(user["user_id"]),
+        created_by_user_id=uuid.UUID(str(user["user_id"])),
         trip_date=trip_date,
         distance_km=distance,
         rate_per_km=rate,
@@ -413,7 +413,7 @@ async def convert_log(
 
     expense = Expense(
         org_id=member.org_id,
-        created_by=uuid.UUID(user["user_id"]),
+        created_by=uuid.UUID(str(user["user_id"])),
         category_id=row.category_id,
         amount=row.amount,
         currency=row.currency,
@@ -456,7 +456,7 @@ async def approve_mileage_log(
     if row.approval_status != "pending":
         raise HTTPException(status_code=409, detail="Already reviewed")
     row.approval_status = "approved"
-    row.approved_by = uuid.UUID(user["user_id"]) if "user_id" in user else None
+    row.approved_by = uuid.UUID(str(user["user_id"])) if "user_id" in user else None
     row.approved_at = datetime.now(timezone.utc)
     await db.commit()
     return {"status": "approved"}
@@ -476,7 +476,7 @@ async def reject_mileage_log(
     if row.approval_status != "pending":
         raise HTTPException(status_code=409, detail="Already reviewed")
     row.approval_status = "rejected"
-    row.approved_by = uuid.UUID(user["user_id"]) if "user_id" in user else None
+    row.approved_by = uuid.UUID(str(user["user_id"])) if "user_id" in user else None
     row.approved_at = datetime.now(timezone.utc)
     await db.commit()
     return {"status": "rejected"}

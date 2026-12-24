@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
-from app.features.auth.organization import OrgRole, Organization
+from app.features.auth.organization import OrgPlan, OrgRole, Organization
 from app.services import trial_service as svc
 from app.services.audit import log_action
 from app.services.email import (
@@ -85,7 +85,7 @@ async def start_trial(
     try:
         org = await _get_org(org_id, db)
         now = datetime.now(timezone.utc)
-        svc.start_trial(org, plan=body.plan, source=body.source, now=now)
+        svc.start_trial(org, plan=OrgPlan.PRO.value, source=body.source, now=now)
         await db.flush()
         await log_action(
             db,
@@ -95,7 +95,7 @@ async def start_trial(
             target_type="organization",
             target_id=str(org_id),
             request=request,
-            extra={"plan": body.plan, "source": body.source},
+            extra={"plan": org.trial_plan, "source": body.source},
         )
         await db.commit()
         await db.refresh(org)
@@ -104,7 +104,7 @@ async def start_trial(
             await send_trial_started_email(
                 to_email=request.state.user_email if hasattr(request.state, "user_email") else None,
                 org_name=org.name,
-                plan=body.plan,
+                plan=org.trial_plan,
                 trial_ends_at=org.trial_ends_at,
             )
         except Exception:  # noqa: BLE001
@@ -191,12 +191,23 @@ async def convert_trial(
     db: AsyncSession = Depends(get_db),
 ) -> TrialStatusResponse:
     """
-    Mark trial as paid. Typically called by the Stripe webhook handler after
-    a successful subscription payment, forwarded here with the org's auth context.
+    Mark trial as paid. The Stripe webhook does this by itself; this endpoint is for the
+    owner of an organisation that already pays. Marking an unpaid trial would end it.
     """
+    _, member = ctx
+    if member.role != OrgRole.OWNER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "OWNER_REQUIRED", "message": "Only the org owner can convert a trial."},
+        )
     org_id, user_id = _ids(ctx)
     try:
         org = await _get_org(org_id, db)
+        if org.plan == OrgPlan.FREE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "NOT_PAID", "message": "There is no paid plan yet."},
+            )
         now = datetime.now(timezone.utc)
         await svc.convert_trial(org, db, now=now)
         await log_action(

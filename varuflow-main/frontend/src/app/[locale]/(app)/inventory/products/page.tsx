@@ -6,6 +6,8 @@ import ContentPanel from "@/components/console/ContentPanel";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useIntlLocale } from "@/hooks/useIntlLocale";
+import { formatDay, formatPercent } from "@/lib/intl-format";
 import {
   Package, Pencil, Plus, Search, Upload, TrendingUp, X,
 } from "lucide-react";
@@ -41,9 +43,10 @@ function margin(buy: string, sell: string) {
 }
 
 function VatBadge({ rate }: { rate: string }) {
+  const tag = useIntlLocale();
   const n = Number(rate);
   return (
-    <span className={styles[VAT_MODULE[String(n)] ?? "vat0"]}>{n}%</span>
+    <span className={styles[VAT_MODULE[String(n)] ?? "vat0"]}>{formatPercent(n, tag)}</span>
   );
 }
 
@@ -55,6 +58,8 @@ function daysUntil(iso: string): number {
 }
 
 function ExpiryBadge({ batch, tExpiry }: { batch: Batch; tExpiry: string }) {
+  const t = useTranslations("app.products");
+  const tag = useIntlLocale();
   if (!batch.expiry_date) {
     return (
       <span className={styles.expiryOk}>
@@ -71,10 +76,10 @@ function ExpiryBadge({ batch, tExpiry }: { batch: Batch; tExpiry: string }) {
       : "expiryOk";
   return (
     <span
-      title={`${tExpiry}: ${batch.expiry_date} (${batch.quantity} st)`}
+      title={t("expiryTitle", { label: tExpiry, date: formatDay(batch.expiry_date, tag), qty: batch.quantity })}
       className={styles[toneClass]}
     >
-      {batch.batch_number} · {left}d
+      {batch.batch_number} · {t("daysLeft", { n: left })}
     </span>
   );
 }
@@ -88,7 +93,9 @@ export default function ProductsPage() {
   const [batchesByProduct, setBatchesByProduct] = useState<Record<string, Batch>>({});
   const [selected, setSelected] = useState<Product | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const t = useTranslations("inventory");
+  const t = useTranslations();
+  const tag = useIntlLocale();
+  const money = (v: string) => Number(v).toLocaleString(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   async function fetchProducts(q = "") {
     setLoading(true);
@@ -142,12 +149,12 @@ export default function ProductsPage() {
     const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
     const ALLOWED_EXT = /\.csv$/i;
     if (!ALLOWED_EXT.test(file.name)) {
-      toast.error("Only .csv files are supported.");
+      toast.error(t("app.products.onlyCsv"));
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
     if (file.size > MAX_BYTES) {
-      toast.error("CSV is larger than 5 MB — split into smaller files.");
+      toast.error(t("app.products.csvTooLarge"));
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
@@ -165,7 +172,7 @@ export default function ProductsPage() {
         ai_skipped?: boolean;
         ai_reason?: string | null;
       }>("/api/inventory/products/import", file);
-      toast.success(`Imported: ${result.created} created, ${result.updated} updated`);
+      toast.success(t("inventory.import.success", { created: result.created, updated: result.updated }));
       // Surface AI categorisation outcome as a separate toast so the
       // merchant can tell apart the "rows I uploaded" number from the
       // "rows the AI touched" number.
@@ -173,14 +180,14 @@ export default function ProductsPage() {
       const review = result.needs_review ?? 0;
       if (result.ai_skipped) {
         if (result.ai_reason === "ai_not_configured") {
-          toast("AI categorisation unavailable — set OPENAI_API_KEY to enable.");
+          toast(t("inventory.import.ai_not_configured"));
         } else {
-          toast("AI categorisation temporarily unavailable — categories left blank.");
+          toast(t("inventory.import.ai_unavailable"));
         }
       } else if (autoCat > 0 || review > 0) {
         toast.success(
-          `AI auto-categorised ${autoCat} product${autoCat === 1 ? "" : "s"}` +
-            (review > 0 ? ` • ${review} need manual review` : ""),
+          t("app.products.aiCategorised", { count: autoCat }) +
+            (review > 0 ? ` • ${t("app.products.aiReview", { count: review })}` : ""),
         );
       }
       fetchProducts();
@@ -206,25 +213,25 @@ export default function ProductsPage() {
     <div className="space-y-6">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-gray-900">Products</h1>
-          <p className="text-xs text-gray-400 mt-0.5">{total} products in catalog</p>
+          <h1 className="text-[22px] font-bold tracking-tight text-gray-900">{t("console.tree.products")}</h1>
+          <p className="text-xs text-gray-400 mt-0.5">{t("app.products.catalogCount", { count: total })}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleCSVImport} />
           <button
             disabled={importing}
             onClick={() => fileRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-600 shadow-sm hover:bg-gray-50 transition-colors disabled:opacity-50"
           >
-            <Upload className="h-3.5 w-3.5" />{importing ? "Importing…" : "Import CSV"}
+            <Upload className="h-3.5 w-3.5" />{importing ? t("app.products.importing") : t("app.products.importCsv")}
           </button>
           <Link
             href="/inventory/products/new"
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--vf-brand-primary)] px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-[var(--vf-brand-primary-hover)] transition-colors"
           >
-            <Plus className="h-3.5 w-3.5" />New product
+            <Plus className="h-3.5 w-3.5" />{t("console.create.newProduct")}
           </Link>
         </div>
       </div>
@@ -232,9 +239,9 @@ export default function ProductsPage() {
       {/* KPI strip */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { label: "Total products",  value: total,                icon: <Package className="h-4 w-4" />,    color: "text-[var(--vf-brand-primary)] bg-blue-50"    },
-          { label: "Active",          value: products.length,      icon: <Package className="h-4 w-4" />,    color: "text-emerald-600 bg-emerald-50" },
-          { label: "Avg margin",      value: `${avgMargin}%`,      icon: <TrendingUp className="h-4 w-4" />, color: avgMargin < 20 ? "text-red-600 bg-red-50" : "text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]" },
+          { label: t("app.products.total"), value: total.toLocaleString(tag),                icon: <Package className="h-4 w-4" />,    color: "text-[var(--vf-brand-primary)] bg-blue-50"    },
+          { label: t("app.products.active"), value: products.length,      icon: <Package className="h-4 w-4" />,    color: "text-emerald-600 bg-emerald-50" },
+          { label: t("app.products.avgMargin"), value: formatPercent(avgMargin, tag),      icon: <TrendingUp className="h-4 w-4" />, color: avgMargin < 20 ? "text-red-600 bg-red-50" : "text-[var(--vf-brand-primary)] bg-[var(--vf-brand-primary-subtle)]" },
         ].map(({ label, value, icon, color }) => (
           <div key={label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <div className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${color} mb-3`}>{icon}</div>
@@ -250,7 +257,7 @@ export default function ProductsPage() {
         <input
           value={search}
           onChange={e => setSearch(e.target.value)}
-          placeholder="Search by name, SKU, or category…"
+          placeholder={t("app.products.searchPlaceholder")}
           className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-9 text-sm text-gray-700 placeholder-gray-400 shadow-sm outline-none focus:border-gray-400 transition-colors"
         />
         {search && (
@@ -260,18 +267,18 @@ export default function ProductsPage() {
         )}
       </div>
       <p className="text-[11px] text-gray-400 -mt-3">
-        CSV format: <code className="rounded bg-gray-100 px-1">name, sku, category, unit, purchase_price, sell_price, tax_rate</code>
+        {t("app.products.csvFormat")} <code className="rounded bg-gray-100 px-1">name, sku, category, unit, purchase_price, sell_price, tax_rate</code>
       </p>
 
       {/* Products — ContentPanel (shadcn Table + detail Sheet) */}
       {!loading && filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-gray-200 bg-white py-20 text-center">
           <Package className="mx-auto h-8 w-8 text-gray-200 mb-2" />
-          <p className="text-sm text-gray-400">{search ? "No products match" : "No products yet"}</p>
+          <p className="text-sm text-gray-400">{search ? t("app.products.noMatch") : t("app.products.empty")}</p>
           {!search && (
             <Link href="/inventory/products/new"
               className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--vf-brand-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--vf-brand-primary-hover)]">
-              <Plus className="h-3.5 w-3.5" />Add first product
+              <Plus className="h-3.5 w-3.5" />{t("app.dashboard.addFirstProduct")}
             </Link>
           )}
         </div>
@@ -279,19 +286,19 @@ export default function ProductsPage() {
         <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <ContentPanel<Product>
             hideHeader
-            title="Products"
+            title={t("console.tree.products")}
             rows={filtered}
             loading={loading}
             getRowId={(p) => p.id}
             columns={[
-              { key: "name", header: "Product", render: (p) => <span className="font-semibold text-foreground">{p.name}</span> },
-              { key: "sku", header: "SKU", render: (p) => <span className="font-mono text-xs text-muted-foreground">{p.sku}</span> },
-              { key: "category", header: "Category", render: (p) => p.category ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium">{p.category}</span> : <span className="text-gray-300">—</span> },
-              { key: "purchase_price", header: "Buy", className: "text-right", render: (p) => <span className="font-mono">{Number(p.purchase_price).toFixed(2)}</span> },
-              { key: "sell_price", header: "Sell", className: "text-right", render: (p) => <span className="font-mono font-semibold">{Number(p.sell_price).toFixed(2)}</span> },
-              { key: "margin", header: "Margin", className: "text-right", render: (p) => { const m = margin(p.purchase_price, p.sell_price); return m !== null ? <span className={`tabular-nums text-xs font-semibold ${m < 20 ? "text-red-500" : m < 40 ? "text-amber-500" : "text-emerald-600"}`}>{m}%</span> : null; } },
-              { key: "tax_rate", header: "VAT", render: (p) => <VatBadge rate={p.tax_rate} /> },
-              { key: "batch", header: t("batch_number"), render: (p) => { const b = batchesByProduct[p.id]; return b ? <ExpiryBadge batch={b} tExpiry={t("expiry_date")} /> : <span className="text-gray-300 text-xs">—</span>; } },
+              { key: "name", header: t("app.common.product"), render: (p) => <span className="font-semibold text-foreground">{p.name}<span className="block font-mono text-xs font-normal text-muted-foreground sm:hidden">{p.sku}</span></span> },
+              { key: "sku", className: "hidden sm:table-cell", header: t("app.common.sku"), render: (p) => <span className="font-mono text-xs text-muted-foreground">{p.sku}</span> },
+              { key: "category", className: "hidden sm:table-cell", header: t("app.common.category"), render: (p) => p.category ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium">{p.category}</span> : <span className="text-gray-300">—</span> },
+              { key: "purchase_price", header: t("app.products.buy"), className: "hidden text-right sm:table-cell", render: (p) => <span className="font-mono">{money(p.purchase_price)}</span> },
+              { key: "sell_price", header: t("app.products.sell"), className: "text-right", render: (p) => <span className="font-mono font-semibold">{money(p.sell_price)}</span> },
+              { key: "margin", header: t("app.products.margin"), className: "hidden text-right sm:table-cell", render: (p) => { const m = margin(p.purchase_price, p.sell_price); return m !== null ? <span className={`tabular-nums text-xs font-semibold ${m < 20 ? "text-red-500" : m < 40 ? "text-amber-500" : "text-emerald-600"}`}>{formatPercent(m, tag)}</span> : null; } },
+              { key: "tax_rate", className: "hidden sm:table-cell", header: t("app.common.vat"), render: (p) => <VatBadge rate={p.tax_rate} /> },
+              { key: "batch", header: t("inventory.batch_number"), render: (p) => { const b = batchesByProduct[p.id]; return b ? <ExpiryBadge batch={b} tExpiry={t("inventory.expiry_date")} /> : <span className="text-gray-300 text-xs">—</span>; } },
             ]}
             selected={selected}
             onSelect={setSelected}
@@ -304,12 +311,12 @@ export default function ProductsPage() {
                 <div className="space-y-4">
                   <dl className="divide-y">
                     {([
-                      ["SKU", p.sku],
-                      ["Category", p.category || "—"],
-                      ["Unit", p.unit],
-                      ["Buy price", Number(p.purchase_price).toFixed(2)],
-                      ["Sell price", Number(p.sell_price).toFixed(2)],
-                      ["Margin", m !== null ? `${m}%` : "—"],
+                      [t("app.common.sku"), p.sku],
+                      [t("app.common.category"), p.category || "—"],
+                      [t("app.common.unit"), p.unit],
+                      [t("app.products.buyPrice"), money(p.purchase_price)],
+                      [t("app.products.sellPrice"), money(p.sell_price)],
+                      [t("app.products.margin"), m !== null ? formatPercent(m, tag) : "—"],
                     ] as [string, string][]).map(([label, val]) => (
                       <div key={label} className="grid grid-cols-3 gap-2 py-2.5">
                         <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
@@ -317,19 +324,19 @@ export default function ProductsPage() {
                       </div>
                     ))}
                     <div className="grid grid-cols-3 gap-2 py-2.5">
-                      <dt className="text-xs font-medium text-muted-foreground">VAT</dt>
+                      <dt className="text-xs font-medium text-muted-foreground">{t("app.common.vat")}</dt>
                       <dd className="col-span-2"><VatBadge rate={p.tax_rate} /></dd>
                     </div>
                     {b && (
                       <div className="grid grid-cols-3 gap-2 py-2.5">
-                        <dt className="text-xs font-medium text-muted-foreground">{t("batch_number")}</dt>
-                        <dd className="col-span-2"><ExpiryBadge batch={b} tExpiry={t("expiry_date")} /></dd>
+                        <dt className="text-xs font-medium text-muted-foreground">{t("inventory.batch_number")}</dt>
+                        <dd className="col-span-2"><ExpiryBadge batch={b} tExpiry={t("inventory.expiry_date")} /></dd>
                       </div>
                     )}
                   </dl>
                   <Link href={`/inventory/products/${p.id}`}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--vf-brand-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--vf-brand-primary-hover)]">
-                    <Pencil className="h-3.5 w-3.5" />Edit product
+                    <Pencil className="h-3.5 w-3.5" />{t("app.products.edit")}
                   </Link>
                 </div>
               );

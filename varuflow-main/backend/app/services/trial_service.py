@@ -55,7 +55,7 @@ def _assert_eligible(org: Organization) -> None:
         raise ValueError("trial_already_paid")
     if org.trial_started_at is not None and org.trial_converted_at is None:
         raise ValueError("trial_already_active")
-    if org.trial_started_at is not None and org.trial_converted_at is None:
+    if org.trial_started_at is not None:
         raise ValueError("trial_already_used")
 
 
@@ -134,11 +134,13 @@ async def expire_trial(
     db: AsyncSession,
 ) -> Organization:
     """
-    Downgrade back to FREE after trial expires.
-    Caller must call convert_trial first OR handle plan separately.
+    Close a trial that has run out. ``org.plan`` is what is paid for, and it stays
+    FREE during a trial, so there is nothing to take away: access ends by the date.
+    An organisation that pays is marked as converted and never downgraded here.
     Flushes but does NOT commit — caller commits.
     """
-    org.plan = OrgPlan.FREE
+    if org.plan != OrgPlan.FREE:
+        org.trial_converted_at = datetime.now(timezone.utc)
     await db.flush()
     return org
 

@@ -137,7 +137,7 @@ export default function TimelinesPage() {
     if (!selected) return;
     setActionLoading("evt_" + eventId);
     try {
-      await api.patch(`/api/timelines/${selected.id}/events/${eventId}`, { status });
+      await api.patch(`/api/timelines/events/${eventId}`, { status });
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Something went wrong");
@@ -150,7 +150,7 @@ export default function TimelinesPage() {
     if (!selected) return;
     setActionLoading("del_evt_" + eventId);
     try {
-      await api.delete(`/api/timelines/${selected.id}/events/${eventId}`);
+      await api.delete(`/api/timelines/events/${eventId}`);
       toast.success("Event removed");
       await load();
     } catch (e) {

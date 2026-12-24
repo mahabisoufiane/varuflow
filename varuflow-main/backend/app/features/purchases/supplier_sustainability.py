@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -75,8 +75,8 @@ class RatingIn(BaseModel):
     governance_score: Optional[int] = Field(default=None, ge=0, le=100)
     certifications: Optional[list] = None
     ethical_sourcing_verified: bool = Field(default=False)
-    last_audit_date: Optional[str] = None
-    next_audit_date: Optional[str] = None
+    last_audit_date: Optional[date] = None
+    next_audit_date: Optional[date] = None
     audit_notes: Optional[str] = None
     risk_level: str = Field(default="medium")
 
@@ -87,8 +87,8 @@ class RatingPatch(BaseModel):
     governance_score: Optional[int] = Field(default=None, ge=0, le=100)
     certifications: Optional[list] = None
     ethical_sourcing_verified: Optional[bool] = None
-    last_audit_date: Optional[str] = None
-    next_audit_date: Optional[str] = None
+    last_audit_date: Optional[date] = None
+    next_audit_date: Optional[date] = None
     audit_notes: Optional[str] = None
     risk_level: Optional[str] = None
 

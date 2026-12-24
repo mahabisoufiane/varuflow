@@ -40,6 +40,11 @@ class Organization(SoftDeleteMixin, Base):
     plan: Mapped[OrgPlan] = mapped_column(
         Enum(OrgPlan, name="org_plan"), default=OrgPlan.FREE, nullable=False
     )
+    # Which paid tier: "starter" or "professional". Both are PRO above. NULL = professional.
+    plan_tier: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Printed on invoices: where to pay (bankgiro, IBAN and BIC) and whom to ask.
+    payment_details: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    invoice_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stripe_customer_id: Mapped[str | None] = mapped_column(String(100))
     fortnox_access_token: Mapped[str | None] = mapped_column(String(2000))
     fortnox_refresh_token: Mapped[str | None] = mapped_column(String(2000))
@@ -160,13 +165,20 @@ class Organization(SoftDeleteMixin, Base):
         nullable=True,
         index=True,
     )
+    legal_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reporting_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    # Deleting an org must delete its members (the FK is ON DELETE CASCADE).
+    # Without this the ORM tried to set their org_id to NULL and the delete failed.
     members: Mapped[list["OrganizationMember"]] = relationship(
-        "OrganizationMember", back_populates="organization"
+        "OrganizationMember",
+        back_populates="organization",
+        cascade="save-update, merge, delete",
+        passive_deletes=True,
     )
 
 

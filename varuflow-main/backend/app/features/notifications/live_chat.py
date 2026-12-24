@@ -90,7 +90,7 @@ async def list_sessions(
         if status:
             q = q.where(LiveChatSession.status == status)
         if assigned_to_me:
-            q = q.where(LiveChatSession.assigned_staff_user_id == uuid.UUID(user["user_id"]))
+            q = q.where(LiveChatSession.assigned_staff_user_id == uuid.UUID(str(user["user_id"])))
         q = q.order_by(LiveChatSession.updated_at.desc())
         rows = (await db.execute(q)).scalars().all()
         return rows

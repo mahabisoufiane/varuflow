@@ -20,7 +20,7 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db, scoped_select
 from app.middleware.auth import get_current_member
-from app.middleware.plan_check import require_role
+from app.middleware.plan_check import enforce_limit, require_role
 from app.features.portal.idempotency import IdempotencyKey
 from app.features.auth.organization import OrgRole
 from .models import (
@@ -36,11 +36,10 @@ from .schemas import (
     InvoiceSummary,
 )
 from app.services.audit import log_action
-from app.services.plan_limits import (
-    RESOURCE_INVOICES_PER_MONTH,
-    LimitExceededError,
-    check_limit,
-)
+from app.services.invoice_balance import payable, settled_by_invoice
+from app.services.plan_access import limit_key
+from app.services.stripe_events import close_payment_link
+from app.services.plan_limits import RESOURCE_INVOICES_PER_MONTH
 
 from ._shared import (
     _check_invoice_email_cooldown,
@@ -160,19 +159,7 @@ async def create_invoice(
     ) or 0
     _org_obj = await db.get(_OrgPlan, org_id)
     if _org_obj:
-        try:
-            check_limit(_org_obj.plan, RESOURCE_INVOICES_PER_MONTH, _inv_this_month)
-        except LimitExceededError as _exc:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "PLAN_LIMIT_EXCEEDED",
-                    "resource": RESOURCE_INVOICES_PER_MONTH,
-                    "current_plan": _org_obj.plan.value,
-                    "limit": _exc.limit,
-                    "current": _exc.current,
-                },
-            )
+        enforce_limit(limit_key(_org_obj), RESOURCE_INVOICES_PER_MONTH, _inv_this_month)
     # ──────────────────────────────────────────────────────────────────────────
     # Verify customer belongs to org
     customer = await db.scalar(
@@ -296,7 +283,22 @@ async def create_invoice(
                 )
             )
             if parent_inv and parent_inv.deposit_amount:
-                invoice.deposit_amount = parent_inv.deposit_amount
+                finals = (await db.scalars(
+                    scoped_select(Invoice, org_id).where(
+                        Invoice.parent_invoice_id == parent_inv.id, Invoice.invoice_type == "final"
+                    )
+                )).all()
+                settled = await settled_by_invoice(db, [f.id for f in finals])
+                # A final invoice that was credited in full is corrected by a new one.
+                used = next((f for f in finals if settled[f.id][1] < payable(f)), None)
+                if used:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"This deposit is already deducted on invoice {used.invoice_number}",
+                    )
+                # What was credited on the deposit is no longer invoiced, so it is not deducted.
+                _, credited = (await settled_by_invoice(db, [parent_inv.id]))[parent_inv.id]
+                invoice.deposit_amount = max(Decimal("0"), parent_inv.deposit_amount - credited)
     db.add(invoice)
     await db.commit()
 
@@ -374,6 +376,8 @@ async def update_invoice_status(
         inv.status == InvoiceStatus.SENT and body.status == InvoiceStatus.OVERDUE
     )
     inv.status = body.status
+    if body.status == InvoiceStatus.PAID:
+        close_payment_link(inv)
     await db.commit()
 
     _, member = ctx
@@ -484,13 +488,14 @@ async def send_invoice_email(
     _check_invoice_email_cooldown(org_id, invoice_id, "send")
 
     org = await db.get(Organization, org_id)
-    pdf_bytes = _generate_invoice_pdf(inv)
+    pdf_bytes = _generate_invoice_pdf(inv, org)
 
     sent = await _send(
         to_email=inv.customer.email,
         customer_name=inv.customer.company_name,
         invoice_number=inv.invoice_number,
-        total_sek=f"{inv.total_sek:.2f}",
+        total_sek=f"{payable(inv):.2f}",
+        currency=inv.currency,
         due_date=str(inv.due_date),
         pdf_bytes=pdf_bytes,
         org_name=org.name if org else "Varuflow",
@@ -532,12 +537,13 @@ async def send_deposit_receipt(
     _check_invoice_email_cooldown(org_id, invoice_id, "deposit-receipt")
 
     org = await db.get(Organization, org_id)
-    pdf_bytes = _generate_invoice_pdf(inv)
+    pdf_bytes = _generate_invoice_pdf(inv, org)
     sent = await _send(
         to_email=inv.customer.email,
         customer_name=inv.customer.company_name,
         invoice_number=f"{inv.invoice_number} (Deposit Receipt)",
-        total_sek=f"{inv.total_sek:.2f}",
+        total_sek=f"{payable(inv):.2f}",
+        currency=inv.currency,
         due_date=str(inv.due_date),
         pdf_bytes=pdf_bytes,
         org_name=org.name if org else "Varuflow",
@@ -567,7 +573,8 @@ async def download_invoice_pdf(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    pdf_bytes = _generate_invoice_pdf(inv)
+    from app.features.auth.organization import Organization
+    pdf_bytes = _generate_invoice_pdf(inv, await db.get(Organization, org_id))
     filename = f"{inv.invoice_number}.pdf"
     return Response(
         content=pdf_bytes,

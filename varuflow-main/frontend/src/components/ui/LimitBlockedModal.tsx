@@ -4,6 +4,7 @@
 // Purpose: Red modal shown when an action is blocked because the org has hit its plan limit.
 // Used by: any create-action handler that receives a 403 PLAN_LIMIT_EXCEEDED response.
 
+import { billingUrl } from "@/lib/plan-limits";
 import { useRouter } from "next/navigation";
 import { XCircle } from "lucide-react";
 import {
@@ -32,7 +33,7 @@ export function LimitBlockedModal({
   current,
   limit,
   currentPlan,
-  upgradeUrl = "/en/settings/billing",
+  upgradeUrl = billingUrl(),
 }: LimitBlockedModalProps) {
   const router = useRouter();
   const label = resource.replace(/_/g, " ");

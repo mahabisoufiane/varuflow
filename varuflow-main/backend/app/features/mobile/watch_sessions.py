@@ -147,9 +147,9 @@ async def pair_watch(
         result = await db.execute(stmt)
         await db.commit()
         session = result.scalar_one()
-        out = WatchSessionCreatedOut.model_validate(session)
-        out.session_token = plaintext_token
-        return out
+        return WatchSessionCreatedOut(
+            **WatchSessionOut.model_validate(session, from_attributes=True).model_dump(), session_token=plaintext_token
+        )
     except HTTPException:
         raise
     except Exception as e:
@@ -248,8 +248,8 @@ async def complete_booking(
         org_id = _org_id(ctx)
         result = await db.execute(
             text(
-                "UPDATE bookings SET status = 'completed', updated_at = NOW() "
-                "WHERE id = :id AND org_id = :org_id AND deleted_at IS NULL "
+                "UPDATE appointments SET status = 'completed', updated_at = NOW() "
+                "WHERE id = :id AND org_id = :org_id AND status NOT IN ('cancelled', 'no_show') "
                 "RETURNING id"
             ),
             {"id": str(booking_id), "org_id": str(org_id)},

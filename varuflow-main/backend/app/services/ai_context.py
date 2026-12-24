@@ -42,6 +42,9 @@ class AiContext:
     overdue: list[OverdueInvoice] = field(default_factory=list)
     current_month_sek: float = 0.0
     prev_month_sek: float = 0.0
+    # Full counts. The two lists above are cut to the top few rows.
+    low_stock_total: int = 0
+    overdue_total: int = 0
 
     @property
     def month_delta_pct(self) -> float | None:
@@ -131,6 +134,7 @@ async def build_ai_context(
                 Product.sku,
                 Product.reorder_level,
                 func.coalesce(func.sum(StockLevel.quantity), 0).label("quantity"),
+                func.count().over().label("total"),
             )
             .outerjoin(StockLevel, StockLevel.product_id == Product.id)
             .where(
@@ -156,6 +160,7 @@ async def build_ai_context(
         )
         for r in low_rows
     ]
+    ctx.low_stock_total = int(low_rows[0].total) if low_rows else 0
 
     # ── Revenue last 30 days (PAID invoices) ──────────────────────────────
     rev_30d = await db.scalar(
@@ -186,6 +191,7 @@ async def build_ai_context(
                 Customer.company_name,
                 remaining_expr.label("remaining"),
                 Invoice.due_date,
+                func.count().over().label("total"),
             )
             .join(Customer, Customer.id == Invoice.customer_id)
             .outerjoin(paid_subq, paid_subq.c.invoice_id == Invoice.id)
@@ -209,6 +215,7 @@ async def build_ai_context(
         )
         for r in overdue_rows
     ]
+    ctx.overdue_total = int(overdue_rows[0].total) if overdue_rows else 0
 
     # ── Month-over-month sales ───────────────────────────────────────────
     # Revenue recognised on issue_date (matches the dashboard KPI).

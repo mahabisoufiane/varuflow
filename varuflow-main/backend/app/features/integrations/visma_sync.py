@@ -182,7 +182,7 @@ async def visma_sync_invoices(
             Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
         )
         if since:
-            q = q.where(Invoice.updated_at >= since)
+            q = q.where(Invoice.created_at >= since)
         rows = await db.execute(q.limit(100))
         invoices = rows.scalars().all()
 

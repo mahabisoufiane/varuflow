@@ -278,7 +278,7 @@ async def create_budget(
         currency=currency,
         alert_threshold_pct=threshold,
         note=note,
-        created_by_user_id=uuid.UUID(user["user_id"]),
+        created_by_user_id=uuid.UUID(str(user["user_id"])),
     )
     db.add(row)
     try:

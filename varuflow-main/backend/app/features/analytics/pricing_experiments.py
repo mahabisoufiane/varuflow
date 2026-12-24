@@ -178,18 +178,18 @@ async def experiment_results(
                 return {"avg_invoice_value": 0, "total_revenue": 0, "invoice_count": 0, "customer_count": 0}
             result = await db.execute(text("""
                 SELECT
-                    COUNT(*) FILTER (WHERE i.status NOT IN ('draft','cancelled')) AS invoice_count,
-                    COALESCE(SUM(i.total_amount) FILTER (WHERE i.status NOT IN ('draft','cancelled')), 0) AS total_revenue,
-                    COALESCE(AVG(i.total_amount) FILTER (WHERE i.status NOT IN ('draft','cancelled')), 0) AS avg_invoice_value
+                    COUNT(*) AS invoice_count,
+                    COALESCE(SUM(i.total_sek * i.exchange_rate), 0) AS total_revenue,
+                    COALESCE(AVG(i.total_sek * i.exchange_rate), 0) AS avg_invoice_value
                 FROM invoices i
                 WHERE i.org_id = :org_id
-                  AND i.customer_id = ANY(:ids)
-                  AND (:start_date::date IS NULL OR i.issue_date >= :start_date)
-                  AND (:end_date::date IS NULL OR i.issue_date <= :end_date)
+                  AND i.status != 'DRAFT' AND i.deleted_at IS NULL
+                  AND i.customer_id = ANY(CAST(:ids AS uuid[]))
+                  AND i.issue_date BETWEEN :start_date AND :end_date
             """), {
                 "org_id": org_id, "ids": customer_ids,
-                "start_date": str(exp.start_date) if exp.start_date else None,
-                "end_date": str(exp.end_date) if exp.end_date else None,
+                "start_date": exp.start_date or date.min,
+                "end_date": exp.end_date or date.max,
             })
             row = result.fetchone()
             return {

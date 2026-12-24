@@ -134,7 +134,6 @@ export const CONSOLE_TREE: TreeNode[] = [
     module: "invoicing",
     children: [
       { id: "payments.options", labelKey: "tree.paymentOptions", icon: CreditCard, href: "/payment-options", module: "invoicing" },
-      { id: "payments.local", labelKey: "tree.localPayments", icon: CreditCard, href: "/local-payments", module: "invoicing" },
       { id: "payments.deposits", labelKey: "tree.deposits", icon: CreditCard, href: "/deposits", module: "invoicing" },
     ],
   },

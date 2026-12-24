@@ -304,7 +304,7 @@ async def confirm_buyer_po(
         user, member = ctx
         po = await _load(db, po_id=po_id, org_id=member.org_id)
         po.status = "confirmed"
-        po.confirmed_by_staff_user_id = uuid.UUID(user["user_id"])
+        po.confirmed_by_staff_user_id = uuid.UUID(str(user["user_id"]))
         po.confirmed_at = datetime.now(tz=timezone.utc)
         await db.commit()
         await db.refresh(po)

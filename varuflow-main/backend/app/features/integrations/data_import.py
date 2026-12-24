@@ -20,13 +20,14 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.features.inventory.import_job import ImportJob
-from app.middleware.plan_check import require_module
+from app.middleware.plan_check import enforce_limit, get_limit_key, require_module
+from app.services.plan_limits import RESOURCE_CUSTOMERS, RESOURCE_PRODUCTS
 
 router = APIRouter(prefix="/api/data-import", tags=["data_import"], dependencies=[Depends(require_module("inventory"))])
 log = logging.getLogger(__name__)
@@ -411,10 +412,6 @@ async def execute_job(
         if not job.column_mapping:
             raise HTTPException(status_code=422, detail="Save column mapping before executing")
 
-        job.status = "importing"
-        job.started_at = datetime.now(timezone.utc)
-        await db.commit()
-
         content = await file.read()
         text = content.decode("utf-8-sig", errors="replace")
         all_rows = list(csv.reader(io.StringIO(text)))
@@ -438,6 +435,23 @@ async def execute_job(
                 if d == dest_field:
                     return get(row, col)
             return ""
+
+        # The plan's limit first. Refused after "importing", the job could never be run again.
+        from app.features.inventory.models import Product as _Product
+        from app.features.invoicing.models import Customer as _Customer
+        limited = {"customers": (_Customer, RESOURCE_CUSTOMERS, "company_name"), "products": (_Product, RESOURCE_PRODUCTS, "name")}
+        if job.import_type in limited:
+            model, resource, required = limited[job.import_type]
+            count = select(func.count()).select_from(model).where(model.org_id == org_id)
+            if model is _Customer:
+                count = count.where(model.is_active.is_(True))
+            new_rows = sum(1 for row in data_rows if dest(row, required))
+            if new_rows:
+                enforce_limit(await get_limit_key(ctx[1], db), resource, (await db.scalar(count) or 0) + new_rows - 1)
+
+        job.status = "importing"
+        job.started_at = datetime.now(timezone.utc)
+        await db.commit()
 
         if job.import_type == "customers":
             from app.features.invoicing.models import Customer
@@ -540,8 +554,9 @@ async def execute_job(
         raise
     except Exception as e:
         log.error("execute_import_job failed: %s", e, extra={"org_id": str(org_id)})
-        # Mark job as failed
+        # Mark job as failed. The failed transaction must be closed first.
         try:
+            await db.rollback()
             j = await db.scalar(select(ImportJob).where(ImportJob.id == job_id))
             if j:
                 j.status = "failed"

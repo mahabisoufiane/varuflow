@@ -28,6 +28,27 @@ engine = create_async_engine(
     pool_timeout=30,          # raise after 30 s waiting for a connection
     connect_args={"command_timeout": 60},  # per-statement timeout (asyncpg)
 )
+
+
+class _UtcWithoutZone(engine.dialect.colspecs.get(DateTime, DateTime)):
+    """Some tables keep the time without its zone, and the driver refuses a time that has one.
+
+    The code always writes UTC, so for those columns the zone is taken off."""
+
+    def bind_processor(self, dialect):
+        inner = super().bind_processor(dialect)
+        if self.timezone:
+            return inner
+
+        def process(value):
+            if value is not None and value.tzinfo is not None:
+                value = value.astimezone(UTC).replace(tzinfo=None)
+            return inner(value) if inner else value
+
+        return process
+
+
+engine.sync_engine.dialect.colspecs = {**engine.dialect.colspecs, DateTime: _UtcWithoutZone}
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

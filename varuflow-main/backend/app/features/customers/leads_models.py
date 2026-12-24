@@ -54,6 +54,7 @@ class Lead(Base):
     score_events: Mapped[List["LeadScoreEvent"]] = relationship(
         "LeadScoreEvent", back_populates="lead", cascade="all, delete-orphan",
         order_by="LeadScoreEvent.created_at",
+        lazy="selectin",  # an async session cannot load them later
     )
 
 

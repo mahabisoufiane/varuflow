@@ -34,6 +34,8 @@ from app.middleware.auth import get_current_member
 from app.features.invoicing.models import Invoice, InvoiceStatus
 from app.features.mobile.mobile_field import StripeTerminalSession
 from app.middleware.plan_check import require_module
+from app.services.invoice_balance import invoice_due
+from app.services.stripe_events import book_card_money, close_payment_link
 
 router = APIRouter(prefix="/api/mobile/terminal", tags=["mobile_terminal"], dependencies=[Depends(require_module("pos"))])
 log = logging.getLogger(__name__)
@@ -88,6 +90,22 @@ def _sess_out(s: StripeTerminalSession) -> SessionOut:
     )
 
 
+async def _own_readers(db: AsyncSession, org_id: uuid.UUID, readers: list) -> list:
+    """Readers of all companies share one Stripe account. Ours carry the company's id, or this
+    company has already taken a payment with them (readers from before the id was asked for)."""
+    used = set((await db.execute(
+        select(StripeTerminalSession.reader_id).where(StripeTerminalSession.org_id == org_id).distinct()
+    )).scalars().all())
+
+    def owner(reader) -> str | None:
+        try:
+            return reader.metadata["org_id"]
+        except (KeyError, TypeError, AttributeError):
+            return None
+
+    return [r for r in readers if owner(r) == str(org_id) or (owner(r) is None and r.id in used)]
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.post("/connection-token")
@@ -100,7 +118,7 @@ async def create_connection_token(
         stripe.api_key = _stripe_key()
         token = stripe.terminal.ConnectionToken.create()
         return {"secret": token.secret}
-    except stripe.error.StripeError as e:
+    except stripe.StripeError as e:
         log.error("terminal_connection_token failed: %s", str(e), extra={"org_id": str(org_id)})  # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
         raise HTTPException(status_code=502, detail=f"Stripe error: {e.user_message or str(e)}")
     except HTTPException:
@@ -126,8 +144,17 @@ async def create_terminal_payment(
             inv_row = await db.execute(
                 select(Invoice).where(Invoice.id == body.invoice_id, Invoice.org_id == org_id)
             )
-            if not inv_row.scalar_one_or_none():
+            inv = inv_row.scalar_one_or_none()
+            if not inv or inv.status == InvoiceStatus.DRAFT:
                 raise HTTPException(status_code=404, detail="Invoice not found")
+            if body.currency.upper() != inv.currency:
+                raise HTTPException(status_code=422, detail=f"This invoice is in {inv.currency}")
+            due = await invoice_due(db, inv)
+            if body.amount > due:
+                raise HTTPException(status_code=422, detail=f"Only {max(due, Decimal('0'))} {inv.currency} is left to pay")
+
+        if body.reader_id and not await _own_readers(db, org_id, [stripe.terminal.Reader.retrieve(body.reader_id)]):
+            raise HTTPException(status_code=404, detail="Card reader not found")
 
         # Stripe amounts are in minor units (öre for SEK)
         amount_minor = int(body.amount * 100)
@@ -146,7 +173,7 @@ async def create_terminal_payment(
                     body.reader_id,
                     payment_intent=pi.id,
                 )
-            except stripe.error.StripeError as e:
+            except stripe.StripeError as e:
                 log.warning("terminal reader process failed: %s", str(e))
 
         session = StripeTerminalSession(
@@ -164,7 +191,7 @@ async def create_terminal_payment(
         return _sess_out(session)
     except HTTPException:
         raise
-    except stripe.error.StripeError as e:
+    except stripe.StripeError as e:
         log.error("create_terminal_payment stripe error: %s", str(e), extra={"org_id": str(org_id)})
         raise HTTPException(status_code=502, detail=f"Stripe error: {e.user_message or str(e)}")
     except Exception as e:
@@ -197,19 +224,23 @@ async def capture_payment(
         session.status = "succeeded" if pi.status == "succeeded" else "processing"
         session.stripe_response = {"status": pi.status, "id": pi.id}
 
-        # Mark corresponding invoice paid
+        # Record the money, and close the invoice only when nothing is left to pay.
         if session.invoice_id and session.status == "succeeded":
-            inv_row = await db.execute(select(Invoice).where(Invoice.id == session.invoice_id))
-            invoice = inv_row.scalar_one_or_none()
-            if invoice and invoice.status != InvoiceStatus.PAID:
-                invoice.status = InvoiceStatus.PAID
+            invoice = await db.scalar(
+                select(Invoice).where(Invoice.id == session.invoice_id, Invoice.org_id == org_id).with_for_update()
+            )
+            if invoice:
+                await book_card_money(
+                    db, invoice, amount=session.amount, currency=session.currency, reference=f"stripe:{pi.id}"
+                )
+                close_payment_link(invoice)
 
         await db.commit()
         await db.refresh(session)
         return _sess_out(session)
     except HTTPException:
         raise
-    except stripe.error.StripeError as e:
+    except stripe.StripeError as e:
         log.error("capture_payment stripe error: %s", str(e), extra={"org_id": str(org_id)})
         raise HTTPException(status_code=502, detail=f"Stripe error: {e.user_message or str(e)}")
     except Exception as e:
@@ -244,7 +275,7 @@ async def cancel_payment(
         return _sess_out(session)
     except HTTPException:
         raise
-    except stripe.error.StripeError as e:
+    except stripe.StripeError as e:
         log.error("cancel_payment stripe error: %s", str(e), extra={"org_id": str(org_id)})
         raise HTTPException(status_code=502, detail=f"Stripe error: {e.user_message or str(e)}")
     except Exception as e:
@@ -280,12 +311,13 @@ async def list_sessions(
 @router.get("/readers")
 async def list_readers(
     ctx: tuple = Depends(get_current_member),
+    db: AsyncSession = Depends(get_db),
 ):
-    """List registered Stripe Terminal readers for this Stripe account."""
+    """List this company's Stripe Terminal readers."""
     org_id = _org(ctx)
     try:
         stripe.api_key = _stripe_key()
-        readers = stripe.terminal.Reader.list(limit=20)
+        readers = stripe.terminal.Reader.list(limit=100)
         return {
             "readers": [
                 {
@@ -295,10 +327,10 @@ async def list_readers(
                     "status": r.status,
                     "location": r.location,
                 }
-                for r in readers.data
+                for r in await _own_readers(db, org_id, readers.data)
             ]
         }
-    except stripe.error.StripeError as e:
+    except stripe.StripeError as e:
         log.error("list_readers stripe error: %s", str(e), extra={"org_id": str(org_id)})
         raise HTTPException(status_code=502, detail=f"Stripe error: {e.user_message or str(e)}")
     except HTTPException:

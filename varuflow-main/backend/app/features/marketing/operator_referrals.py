@@ -159,11 +159,11 @@ async def generate_referral(
         await log_action(
             db=db,
             action="referral.generated",
-            resource_type="operator_referral",
-            resource_id=str(referral.id),
-            org_id=str(org_id),
-            user_id=str(user_id),
-            metadata={"reward_type": body.reward_type, "code": code},
+            target_type="operator_referral",
+            target_id=str(referral.id),
+            org_id=org_id,
+            actor_user_id=user_id,
+            extra={"reward_type": body.reward_type, "code": code},
         )
         await db.commit()
 
@@ -287,9 +287,9 @@ async def redeem_referral(
         await log_action(
             db=db,
             action="referral.redeemed",
-            resource_type="operator_referral",
-            resource_id=str(referral.id),
-            metadata={"new_org_id": body.new_org_id, "code": body.code},
+            target_type="operator_referral",
+            target_id=str(referral.id),
+            extra={"new_org_id": body.new_org_id, "code": body.code},
         )
         await db.commit()
         log.info("referral.redeemed: code=%s new_org=%s", body.code, body.new_org_id)

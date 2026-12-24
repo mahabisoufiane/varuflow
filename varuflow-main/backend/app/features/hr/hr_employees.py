@@ -94,7 +94,7 @@ class EmergencyContactUpdate(BaseModel):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _row(obj: Any) -> dict:
-    return {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
+    return {c.name: getattr(obj, obj.__mapper__.get_property_by_column(c).key) for c in obj.__table__.columns}
 
 
 def _encrypt(value: Optional[str]) -> Optional[str]:
@@ -150,7 +150,8 @@ async def list_employees(
                 "id": str(s.id),
                 "name": s.name,
                 "email": getattr(s, "email", None),
-                "profile": _row(p) if p else None,
+                # Salary and contract details are for managers; colleagues get the names.
+                "profile": _row(p) if p and member.role in (OrgRole.OWNER, OrgRole.ADMIN) else None,
             })
         return result
     except HTTPException:
@@ -371,7 +372,10 @@ async def create_emergency_contact(
     user, member = auth
     org_id = member.org_id
     try:
-        row = EmployeeEmergencyContact(id=uuid.uuid4(), org_id=org_id, staff_id=staff_id, **body.model_dump())
+        row = EmployeeEmergencyContact(
+            id=uuid.uuid4(), org_id=org_id, staff_id=staff_id, contact_relationship=body.relationship,
+            **body.model_dump(exclude={"relationship"}),
+        )
         db.add(row)
         await db.commit()
         await db.refresh(row)

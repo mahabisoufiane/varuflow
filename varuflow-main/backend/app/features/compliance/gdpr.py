@@ -50,6 +50,7 @@ from app.features.auth.organization import (
     OrgRole,
 )
 from app.services.audit import log_action
+from app.services.gdpr_erasure import erase_personal_data
 
 router = APIRouter(prefix="/api/gdpr", tags=["gdpr"], dependencies=[Depends(require_module("settings"))])
 
@@ -230,7 +231,10 @@ async def delete_organization(
       • Organization → name/org_number/vat_number/address replaced with
         placeholders; `is_active=False`; all Fortnox tokens cleared.
       • Customers    → company_name/org_number/vat_number/email/phone/
-                        address replaced with placeholders; `is_active=False`.
+                        WhatsApp/address replaced with placeholders;
+                        `is_active=False`.
+      • Everything else holding personal data (contacts, messages, staff
+        records, tokens, ...) → see app/services/gdpr_erasure.py.
       • Members      → removed (so the humans lose access). Rows remain
                         addressable via foreign keys but contain no PII.
       • Invoices / line items / payments → retained as-is. They reference
@@ -311,6 +315,7 @@ async def delete_organization(
             c.vat_number   = None
             c.email        = None
             c.phone        = None
+            c.whatsapp_number = None
             c.address      = None
             c.is_active    = False
 
@@ -320,6 +325,10 @@ async def delete_organization(
         ).all()
         for m in members:
             await db.delete(m)
+
+        # Contacts, messages, staff records, tokens and every other table that
+        # holds personal data.
+        not_erased = await erase_personal_data(db, org_id)
 
         # Purge uploaded business documents. These are customer-
         # uploaded content and — unlike invoices under BFL 7 yr —
@@ -340,6 +349,7 @@ async def delete_organization(
                 "customers_anonymised": len(customers),
                 "members_removed": len(members),
                 "documents_purged": documents_purged,
+                "not_erased": not_erased,
             },
         )
 
@@ -421,7 +431,7 @@ async def bokforing_export(
             seen_pdf_names: set[str] = set()
             for inv in invoices:
                 try:
-                    pdf_bytes = _generate_invoice_pdf(inv)
+                    pdf_bytes = _generate_invoice_pdf(inv, org)
                 except Exception:  # pragma: no cover — per-invoice render failure
                     log.exception(
                         "bokforing_export: pdf render failed for invoice %s", inv.id

@@ -104,7 +104,7 @@ async def staff_productivity(
             # Invoices created by this staff
             inv_count = (await db.execute(
                 select(func.count()).select_from(Invoice)
-                .where(Invoice.org_id == org_id, Invoice.created_by_staff_id == s.id, Invoice.issue_date >= from_date, Invoice.issue_date <= to_date)
+                .where(Invoice.org_id == org_id, Invoice.staff_id == s.id, Invoice.issue_date >= from_date, Invoice.issue_date <= to_date)
             )).scalar()
 
             # Appointments completed

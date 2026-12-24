@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -161,7 +162,7 @@ async def create_update(
         db.add(update)
         await db.commit()
         await db.refresh(update)
-        update.recipients = []
+        set_committed_value(update, "recipients", [])
         return _update_out(update, include_recipients=True)
     except HTTPException:
         raise
@@ -228,7 +229,7 @@ async def get_update(
         recipients = (await db.execute(
             select(InvestorUpdateRecipient).where(InvestorUpdateRecipient.update_id == update_id)
         )).scalars().all()
-        update.recipients = recipients
+        set_committed_value(update, "recipients", recipients)
         return _update_out(update, include_recipients=True)
     except HTTPException:
         raise
@@ -281,7 +282,7 @@ async def patch_update(
         recipients = (await db.execute(
             select(InvestorUpdateRecipient).where(InvestorUpdateRecipient.update_id == update_id)
         )).scalars().all()
-        update.recipients = recipients
+        set_committed_value(update, "recipients", recipients)
         return _update_out(update, include_recipients=True)
     except HTTPException:
         raise
@@ -360,7 +361,7 @@ async def send_update(
         recipients = (await db.execute(
             select(InvestorUpdateRecipient).where(InvestorUpdateRecipient.update_id == update_id)
         )).scalars().all()
-        update.recipients = recipients
+        set_committed_value(update, "recipients", recipients)
         return _update_out(update, include_recipients=True)
     except HTTPException:
         raise

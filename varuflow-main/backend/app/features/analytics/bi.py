@@ -1,23 +1,22 @@
 """Business Intelligence router — dashboards, report builder, scheduled reports, benchmarks, cohorts."""
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Optional, Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select, text, func as sqlfunc
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
 from .models import DashboardConfig, CustomReport, ScheduledReport
-from app.features.auth.organization import Organization, OrgPlan
-from app.features.invoicing.models import Invoice, InvoiceLineItem, InvoiceStatus, Customer, Payment
-from app.features.inventory.models import Product, StockLevel
-from app.features.expenses.models import Expense
+from app.features.auth.organization import OrgPlan
+from app.services.local_time import local_today
+from app.services.sales_figures import gross_margin, invoiced, still_to_receive
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/bi", tags=["bi"], dependencies=[Depends(require_module("analytics"))])
@@ -33,6 +32,9 @@ def _str_id(v) -> str:
     return str(v) if v else None
 
 
+# Rough guide values, not taken from any published statistics. The screen says so.
+_BENCHMARK_NOTE = "Rough guide values, not official statistics"
+
 # ── INDUSTRY BENCHMARKS (static reference data) ──────────────────────────────
 
 _BENCHMARKS: dict[str, dict] = {
@@ -43,7 +45,6 @@ _BENCHMARKS: dict[str, dict] = {
         "days_sales_outstanding": 38,
         "current_ratio": 1.6,
         "revenue_growth_yoy_pct": 5.3,
-        "source": "NHO Wholesale Industry Report 2025",
     },
     "retail": {
         "gross_margin_pct": 42.1,
@@ -52,7 +53,6 @@ _BENCHMARKS: dict[str, dict] = {
         "days_sales_outstanding": 12,
         "current_ratio": 1.3,
         "revenue_growth_yoy_pct": 3.9,
-        "source": "Svensk Handel Retail Benchmark 2025",
     },
     "manufacturing": {
         "gross_margin_pct": 33.7,
@@ -61,7 +61,6 @@ _BENCHMARKS: dict[str, dict] = {
         "days_sales_outstanding": 45,
         "current_ratio": 2.1,
         "revenue_growth_yoy_pct": 4.1,
-        "source": "Industrifakta Nordic 2025",
     },
     "food_beverage": {
         "gross_margin_pct": 24.6,
@@ -70,7 +69,6 @@ _BENCHMARKS: dict[str, dict] = {
         "days_sales_outstanding": 22,
         "current_ratio": 1.2,
         "revenue_growth_yoy_pct": 6.8,
-        "source": "DLF Food & Beverage 2025",
     },
     "construction": {
         "gross_margin_pct": 19.2,
@@ -79,7 +77,6 @@ _BENCHMARKS: dict[str, dict] = {
         "days_sales_outstanding": 55,
         "current_ratio": 1.4,
         "revenue_growth_yoy_pct": 2.7,
-        "source": "BNI Nordic Construction 2025",
     },
     "services": {
         "gross_margin_pct": 62.5,
@@ -88,7 +85,6 @@ _BENCHMARKS: dict[str, dict] = {
         "days_sales_outstanding": 30,
         "current_ratio": 1.8,
         "revenue_growth_yoy_pct": 8.2,
-        "source": "Nordic Service Industry Association 2025",
     },
 }
 
@@ -97,25 +93,58 @@ _SECTORS = list(_BENCHMARKS.keys())
 # ── SAFE REPORT QUERY BUILDER ─────────────────────────────────────────────────
 # Only whitelisted sources, fields, aggregates, and operators — zero SQL injection risk.
 
+# ``table`` is a subquery that gives the columns the names used in the report builder.
 _ALLOWED_SOURCES = {
     "invoices": {
-        "table": "invoices",
-        "fields": ["status", "currency", "created_at", "due_date", "issued_date"],
+        "table": """(
+            SELECT i.org_id, lower(i.status::text) AS status, i.currency, i.created_at, i.due_date,
+                   i.issue_date AS issued_date, i.total_sek * i.exchange_rate AS total_amount,
+                   i.subtotal * i.exchange_rate AS subtotal, i.vat_amount * i.exchange_rate AS tax_amount,
+                   COALESCE(p.paid, 0) * i.exchange_rate AS paid_amount,
+                   CASE WHEN i.status IN ('SENT', 'OVERDUE') THEN GREATEST(0,
+                       i.total_sek - COALESCE(p.paid, 0) - COALESCE(c.credited, 0)
+                       - CASE WHEN i.invoice_type = 'final' THEN COALESCE(i.deposit_amount, 0) ELSE 0 END
+                   ) * i.exchange_rate ELSE 0 END AS outstanding_amount
+            FROM invoices i
+            LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments GROUP BY invoice_id) p ON p.invoice_id = i.id
+            LEFT JOIN (SELECT invoice_id, SUM(total) AS credited FROM credit_notes
+                       WHERE status = 'ISSUED' GROUP BY invoice_id) c ON c.invoice_id = i.id
+            WHERE i.deleted_at IS NULL
+        ) AS src""",
+        "fields": ["status", "currency"],
+        "date_fields": ["created_at", "due_date", "issued_date"],
         "numeric_fields": ["total_amount", "subtotal", "tax_amount", "paid_amount", "outstanding_amount"],
     },
     "customers": {
-        "table": "customers",
-        "fields": ["country", "currency", "created_at"],
-        "numeric_fields": ["credit_limit"],
+        "table": """(
+            SELECT c.org_id, CASE WHEN c.is_active THEN 'active' ELSE 'inactive' END AS status, c.created_at,
+                   c.payment_terms_days, COALESCE(i.invoiced, 0) AS invoiced_amount, COALESCE(i.n, 0) AS invoice_count
+            FROM customers c
+            LEFT JOIN (SELECT customer_id, SUM(total_sek * exchange_rate) AS invoiced, COUNT(*) AS n FROM invoices
+                       WHERE status != 'DRAFT' AND deleted_at IS NULL GROUP BY customer_id) i ON i.customer_id = c.id
+            WHERE c.deleted_at IS NULL
+        ) AS src""",
+        "fields": ["status"],
+        "date_fields": ["created_at"],
+        "numeric_fields": ["invoiced_amount", "invoice_count", "payment_terms_days"],
     },
     "expenses": {
-        "table": "expenses",
-        "fields": ["category", "currency", "date", "status"],
+        "table": """(
+            SELECT e.org_id, COALESCE(k.name, '-') AS category, e.currency, e.expense_date AS date,
+                   lower(e.status::text) AS status, e.amount
+            FROM expenses e LEFT JOIN expense_categories k ON k.id = e.category_id
+        ) AS src""",
+        "fields": ["category", "currency", "status"],
+        "date_fields": ["date"],
         "numeric_fields": ["amount"],
     },
     "products": {
-        "table": "products",
-        "fields": ["category", "unit", "created_at"],
+        "table": """(
+            SELECT org_id, category, unit, created_at, sell_price AS unit_price, purchase_price AS cost_price
+            FROM products WHERE deleted_at IS NULL
+        ) AS src""",
+        "fields": ["category", "unit"],
+        "date_fields": ["created_at"],
         "numeric_fields": ["unit_price", "cost_price"],
     },
 }
@@ -125,12 +154,23 @@ _ALLOWED_FILTER_OPS = {"=", "!=", ">", ">=", "<", "<=", "in", "not_in"}
 _MAX_REPORT_ROWS = 5_000
 
 
+def _filter_value(src: dict, field: str, value: Any) -> Any:
+    """The form sends text; the database wants a number or a date for such a column."""
+    try:
+        if field in src["numeric_fields"]:
+            return Decimal(str(value).replace(" ", "").replace(",", "."))
+        if field in src["date_fields"]:
+            return date.fromisoformat(str(value)[:10])
+    except (ValueError, ArithmeticError):
+        raise HTTPException(400, detail=f"'{value}' does not fit the field '{field}'")
+    return str(value)
+
+
 def _build_report_sql(source: str, config: dict, org_id: str) -> tuple[str, dict]:
     """Return (sql_string, params_dict) for the given report config.
 
     Config schema:
       {
-        "source": "invoices",
         "filters": [{"field": "status", "op": "=", "value": "paid"}],
         "group_by": ["status", "currency"],
         "aggregates": [{"fn": "sum", "field": "total_amount", "alias": "revenue"}],
@@ -143,7 +183,7 @@ def _build_report_sql(source: str, config: dict, org_id: str) -> tuple[str, dict
         raise HTTPException(400, detail=f"Unknown source '{source}'")
 
     table = src["table"]
-    all_fields = set(src["fields"]) | set(src["numeric_fields"])
+    all_fields = {*src["fields"], *src["date_fields"], *src["numeric_fields"]}
 
     params: dict[str, Any] = {"org_id": org_id}
     where_clauses = ["org_id = :org_id"]
@@ -161,15 +201,15 @@ def _build_report_sql(source: str, config: dict, org_id: str) -> tuple[str, dict
         if op == "in":
             if not isinstance(value, list):
                 raise HTTPException(400, detail="'in' filter requires a list value")
-            params[pname] = value
+            params[pname] = [_filter_value(src, field, v) for v in value]
             where_clauses.append(f"{field} = ANY(:{pname})")
         elif op == "not_in":
             if not isinstance(value, list):
                 raise HTTPException(400, detail="'not_in' filter requires a list value")
-            params[pname] = value
+            params[pname] = [_filter_value(src, field, v) for v in value]
             where_clauses.append(f"{field} != ALL(:{pname})")
         else:
-            params[pname] = value
+            params[pname] = _filter_value(src, field, value)
             where_clauses.append(f"{field} {op} :{pname}")
 
     group_by_fields = []
@@ -303,8 +343,8 @@ async def create_dashboard(
 ):
     try:
         d = DashboardConfig(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             layout=[w.model_dump() for w in body.layout],
         )
@@ -327,7 +367,7 @@ async def get_dashboard(
 ):
     try:
         row = await db.get(DashboardConfig, uuid.UUID(dashboard_id))
-        if not row or str(row.org_id) != member["org_id"]:
+        if not row or row.org_id != member["org_id"]:
             raise HTTPException(404, "Dashboard not found")
         return {
             "id": _str_id(row.id),
@@ -352,7 +392,7 @@ async def update_dashboard(
 ):
     try:
         row = await db.get(DashboardConfig, uuid.UUID(dashboard_id))
-        if not row or str(row.org_id) != member["org_id"]:
+        if not row or row.org_id != member["org_id"]:
             raise HTTPException(404, "Dashboard not found")
         if body.name is not None:
             row.name = body.name
@@ -383,7 +423,7 @@ async def delete_dashboard(
 ):
     try:
         row = await db.get(DashboardConfig, uuid.UUID(dashboard_id))
-        if not row or str(row.org_id) != member["org_id"]:
+        if not row or row.org_id != member["org_id"]:
             raise HTTPException(404, "Dashboard not found")
         await db.delete(row)
         await db.commit()
@@ -422,12 +462,18 @@ async def get_widget_data(
         if widget_type == "revenue_trend":
             rows = await db.execute(
                 text("""
-                    SELECT date_trunc('month', issued_date) AS month,
-                           SUM(total_amount) AS revenue,
-                           COUNT(*) AS invoice_count
-                    FROM invoices
-                    WHERE org_id=:oid AND issued_date >= now() - make_interval(months => :m)
-                      AND status NOT IN ('draft','cancelled')
+                    SELECT date_trunc('month', day) AS month, SUM(amount) AS revenue, SUM(n) AS invoice_count
+                    FROM (
+                        SELECT i.issue_date AS day, 1 AS n,
+                               (i.total_sek - CASE WHEN i.invoice_type = 'final' THEN COALESCE(i.deposit_amount, 0) ELSE 0 END) * i.exchange_rate AS amount
+                        FROM invoices i
+                        WHERE i.org_id=:oid AND i.status != 'DRAFT' AND i.deleted_at IS NULL
+                        UNION ALL
+                        SELECT c.issue_date, 0, -c.total * COALESCE(i.exchange_rate, 1)
+                        FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id
+                        WHERE c.org_id=:oid AND c.status = 'ISSUED'
+                    ) AS sales
+                    WHERE day >= now() - make_interval(months => :m)
                     GROUP BY 1 ORDER BY 1
                 """).bindparams(oid=org_id, m=months)
             )
@@ -436,11 +482,19 @@ async def get_widget_data(
         if widget_type == "top_customers":
             rows = await db.execute(
                 text("""
-                    SELECT c.name, SUM(i.total_amount) AS revenue
-                    FROM invoices i JOIN customers c ON i.customer_id=c.id
-                    WHERE i.org_id=:oid AND i.status NOT IN ('draft','cancelled')
-                      AND i.issued_date >= now() - make_interval(months => :m)
-                    GROUP BY c.id, c.name ORDER BY revenue DESC LIMIT 10
+                    SELECT c.company_name, SUM(sales.amount) AS revenue
+                    FROM (
+                        SELECT i.customer_id, i.issue_date AS day,
+                               (i.total_sek - CASE WHEN i.invoice_type = 'final' THEN COALESCE(i.deposit_amount, 0) ELSE 0 END) * i.exchange_rate AS amount
+                        FROM invoices i
+                        WHERE i.org_id=:oid AND i.status != 'DRAFT' AND i.deleted_at IS NULL
+                        UNION ALL
+                        SELECT n.customer_id, n.issue_date, -n.total * COALESCE(i.exchange_rate, 1)
+                        FROM credit_notes n LEFT JOIN invoices i ON i.id = n.invoice_id
+                        WHERE n.org_id=:oid AND n.status = 'ISSUED'
+                    ) AS sales JOIN customers c ON sales.customer_id=c.id
+                    WHERE sales.day >= now() - make_interval(months => :m)
+                    GROUP BY c.id, c.company_name ORDER BY revenue DESC LIMIT 10
                 """).bindparams(oid=org_id, m=months)
             )
             return {"data": [{"name": r[0], "revenue": float(r[1] or 0)} for r in rows]}
@@ -448,13 +502,13 @@ async def get_widget_data(
         if widget_type == "top_products":
             rows = await db.execute(
                 text("""
-                    SELECT p.name, SUM(li.quantity * li.unit_price) AS revenue,
+                    SELECT p.name, SUM(li.line_total * i.exchange_rate) AS revenue,
                            SUM(li.quantity) AS qty_sold
                     FROM invoice_line_items li
                     JOIN invoices i ON li.invoice_id=i.id
                     JOIN products p ON li.product_id=p.id
-                    WHERE i.org_id=:oid AND i.status NOT IN ('draft','cancelled')
-                      AND i.issued_date >= now() - make_interval(months => :m)
+                    WHERE i.org_id=:oid AND i.status != 'DRAFT' AND i.deleted_at IS NULL
+                      AND i.issue_date >= now() - make_interval(months => :m)
                     GROUP BY p.id, p.name ORDER BY revenue DESC LIMIT 10
                 """).bindparams(oid=org_id, m=months)
             )
@@ -463,41 +517,32 @@ async def get_widget_data(
         if widget_type == "invoice_status":
             rows = await db.execute(
                 text("""
-                    SELECT status, COUNT(*) AS cnt, SUM(total_amount) AS total
-                    FROM invoices WHERE org_id=:oid
+                    SELECT lower(status::text), COUNT(*) AS cnt, SUM(total_sek * exchange_rate) AS total
+                    FROM invoices WHERE org_id=:oid AND deleted_at IS NULL
                     GROUP BY status
                 """).bindparams(oid=org_id)
             )
             return {"data": [{"status": r[0], "count": r[1], "total": float(r[2] or 0)} for r in rows]}
 
         if widget_type == "outstanding_ar":
-            row = await db.execute(
-                text("""
-                    SELECT COUNT(*), SUM(outstanding_amount)
-                    FROM invoices WHERE org_id=:oid AND status='overdue'
-                """).bindparams(oid=org_id)
-            )
-            r = row.one()
-            return {"count": r[0] or 0, "total": float(r[1] or 0)}
+            left = [amount for _, amount in await still_to_receive(db, org_id)]
+            return {"count": len(left), "total": float(sum(left))}
 
         if widget_type == "expense_summary":
             rows = await db.execute(
                 text("""
-                    SELECT category, SUM(amount) AS total
-                    FROM expenses WHERE org_id=:oid
-                      AND date >= now() - make_interval(months => :m)
-                    GROUP BY category ORDER BY total DESC LIMIT 8
+                    SELECT k.name, SUM(e.amount) AS total
+                    FROM expenses e LEFT JOIN expense_categories k ON k.id = e.category_id
+                    WHERE e.org_id=:oid AND e.status != 'REJECTED'
+                      AND e.expense_date >= now() - make_interval(months => :m)
+                    GROUP BY k.name ORDER BY total DESC LIMIT 8
                 """).bindparams(oid=org_id, m=months)
             )
             return {"data": [{"category": r[0] or "Other", "total": float(r[1] or 0)} for r in rows]}
 
         if widget_type == "overdue_count":
-            row = await db.execute(
-                text("SELECT COUNT(*), SUM(outstanding_amount) FROM invoices WHERE org_id=:oid AND status='overdue'")
-                .bindparams(oid=org_id)
-            )
-            r = row.one()
-            return {"count": r[0] or 0, "amount": float(r[1] or 0)}
+            left = [amount for _, amount in await still_to_receive(db, org_id, overdue_only=True)]
+            return {"count": len(left), "amount": float(sum(left))}
 
         # Generic fallback for remaining widget types
         return {"data": []}
@@ -555,8 +600,8 @@ async def create_report(
         # Validate config is parseable before saving
         _build_report_sql(body.config.get("source", ""), body.config, member["org_id"])
         r = CustomReport(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             description=body.description,
             config=body.config,
@@ -581,7 +626,7 @@ async def run_report(
     try:
         _require_pro(member["plan"])
         report = await db.get(CustomReport, uuid.UUID(report_id))
-        if not report or str(report.org_id) != member["org_id"]:
+        if not report or report.org_id != member["org_id"]:
             raise HTTPException(404, "Report not found")
 
         sql, params = _build_report_sql(report.config.get("source", ""), report.config, member["org_id"])
@@ -631,7 +676,7 @@ async def delete_report(
     try:
         _require_pro(member["plan"])
         r = await db.get(CustomReport, uuid.UUID(report_id))
-        if not r or str(r.org_id) != member["org_id"]:
+        if not r or r.org_id != member["org_id"]:
             raise HTTPException(404, "Report not found")
         await db.delete(r)
         await db.commit()
@@ -691,8 +736,8 @@ async def create_scheduled(
         if body.report_type not in valid_types:
             raise HTTPException(400, detail=f"Invalid report_type. Choose from: {valid_types}")
         s = ScheduledReport(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             report_type=body.report_type,
             custom_report_id=uuid.UUID(body.custom_report_id) if body.custom_report_id else None,
@@ -722,7 +767,7 @@ async def update_scheduled(
     try:
         _require_pro(member["plan"])
         s = await db.get(ScheduledReport, uuid.UUID(scheduled_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scheduled report not found")
         if body.name is not None:
             s.name = body.name
@@ -753,7 +798,7 @@ async def delete_scheduled(
     try:
         _require_pro(member["plan"])
         s = await db.get(ScheduledReport, uuid.UUID(scheduled_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scheduled report not found")
         await db.delete(s)
         await db.commit()
@@ -783,50 +828,32 @@ async def get_benchmarks(
         industry = _BENCHMARKS.get(sector, _BENCHMARKS["wholesale"])
         org_id = member["org_id"]
 
-        # Compute org's actual values
-        rev = await db.execute(
-            text("""
-                SELECT SUM(total_amount), SUM(subtotal), SUM(subtotal) - SUM(COALESCE(cost_of_goods,0))
-                FROM invoices
-                WHERE org_id=:oid AND status NOT IN ('draft','cancelled')
-                  AND issued_date >= now() - interval '12 months'
-            """).bindparams(oid=org_id)
-        )
-        rev_row = rev.one()
-        total_rev = float(rev_row[0] or 0)
-        subtotal = float(rev_row[1] or 0)
-        gross_profit = float(rev_row[2] or 0)
-        org_gross_margin = round(gross_profit / subtotal * 100, 1) if subtotal else None
+        # The company's own values
+        today = local_today()
+        year_ago, two_years_ago = today - timedelta(days=365), today - timedelta(days=730)
+        gross, net, _ = await invoiced(db, org_id, year_ago, today)
+        sales, cost = await gross_margin(db, org_id, year_ago, today)
+        org_gross_margin = round(float((sales - cost) / sales * 100), 1) if sales else None
 
-        exp = await db.execute(
-            text("SELECT SUM(amount) FROM expenses WHERE org_id=:oid AND date >= now() - interval '12 months'")
-            .bindparams(oid=org_id)
-        )
-        total_exp = float(exp.scalar() or 0)
-        net_profit = gross_profit - total_exp
-        org_net_margin = round(net_profit / total_rev * 100, 1) if total_rev else None
+        expenses = Decimal(await db.scalar(
+            text("SELECT SUM(amount) FROM expenses WHERE org_id=:oid AND status != 'REJECTED' AND expense_date >= :since")
+            .bindparams(oid=org_id, since=year_ago)
+        ) or 0)
+        # Without purchase prices there is no honest profit to show.
+        org_net_margin = round(float((net * (sales - cost) / sales - expenses) / net * 100), 1) if sales and net else None
 
-        dso = await db.execute(
+        dso = await db.scalar(
             text("""
-                SELECT AVG(EXTRACT(EPOCH FROM (paid_at - issued_date))/86400)
-                FROM invoices
-                WHERE org_id=:oid AND status='paid'
-                  AND issued_date >= now() - interval '12 months'
-            """).bindparams(oid=org_id)
+                SELECT AVG(p.last_day - i.issue_date)
+                FROM invoices i
+                JOIN (SELECT invoice_id, MAX(payment_date) AS last_day FROM payments GROUP BY invoice_id) p ON p.invoice_id = i.id
+                WHERE i.org_id=:oid AND i.status='PAID' AND i.issue_date >= :since
+            """).bindparams(oid=org_id, since=year_ago)
         )
-        org_dso = round(float(dso.scalar() or 0), 1)
+        org_dso = round(float(dso), 1) if dso is not None else None
 
-        # Previous 12 months for YoY
-        prev_rev = await db.execute(
-            text("""
-                SELECT SUM(total_amount) FROM invoices
-                WHERE org_id=:oid AND status NOT IN ('draft','cancelled')
-                  AND issued_date >= now() - interval '24 months'
-                  AND issued_date < now() - interval '12 months'
-            """).bindparams(oid=org_id)
-        )
-        prev_total = float(prev_rev.scalar() or 0)
-        yoy_growth = round((total_rev - prev_total) / prev_total * 100, 1) if prev_total else None
+        before, _, _ = await invoiced(db, org_id, two_years_ago, year_ago - timedelta(days=1))
+        yoy_growth = round(float((gross - before) / before * 100), 1) if before else None
 
         metrics = [
             {
@@ -848,7 +875,7 @@ async def get_benchmarks(
             {
                 "metric": "days_sales_outstanding",
                 "label": "Days Sales Outstanding",
-                "org_value": org_dso if org_dso else None,
+                "org_value": org_dso,
                 "industry_value": industry["days_sales_outstanding"],
                 "unit": "days",
                 "higher_is_better": False,
@@ -865,7 +892,7 @@ async def get_benchmarks(
 
         return {
             "sector": sector,
-            "source": industry["source"],
+            "source": _BENCHMARK_NOTE,
             "metrics": metrics,
         }
     except HTTPException:
@@ -910,7 +937,7 @@ async def get_cohorts(
     """Return customer retention cohort matrix.
 
     Each cohort = customers whose first invoice was in a given month.
-    Retention[cohort][M+N] = % of cohort customers who had ≥1 paid invoice in month N.
+    Retention[cohort][M+N] = % of cohort customers who had ≥1 invoice in month N.
     """
     try:
         _require_pro(member["plan"])
@@ -921,11 +948,11 @@ async def get_cohorts(
         cohort_rows = await db.execute(
             text("""
                 SELECT customer_id,
-                       date_trunc('month', MIN(issued_date)) AS cohort_month
+                       date_trunc('month', MIN(issue_date)) AS cohort_month
                 FROM invoices
-                WHERE org_id=:oid AND status NOT IN ('draft','cancelled')
-                  AND issued_date >= now() - make_interval(months => :m)
+                WHERE org_id=:oid AND status != 'DRAFT' AND deleted_at IS NULL
                 GROUP BY customer_id
+                HAVING MIN(issue_date) >= now() - make_interval(months => :m)
             """).bindparams(oid=org_id, m=months)
         )
         cohort_map: dict[str, str] = {}
@@ -939,10 +966,10 @@ async def get_cohorts(
         activity_rows = await db.execute(
             text("""
                 SELECT customer_id,
-                       date_trunc('month', issued_date) AS active_month
+                       date_trunc('month', issue_date) AS active_month
                 FROM invoices
-                WHERE org_id=:oid AND status NOT IN ('draft','cancelled')
-                  AND issued_date >= now() - make_interval(months => :m)
+                WHERE org_id=:oid AND status != 'DRAFT' AND deleted_at IS NULL
+                  AND issue_date >= now() - make_interval(months => :m)
                 GROUP BY customer_id, active_month
             """).bindparams(oid=org_id, m=months)
         )

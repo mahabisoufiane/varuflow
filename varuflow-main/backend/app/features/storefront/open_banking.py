@@ -285,15 +285,13 @@ async def import_transactions(
         bank_acc_row = await db.execute(
             select(BankAccount).where(
                 BankAccount.org_id == org_id,
-                BankAccount.external_account_id == account_id,
+                BankAccount.name == account_id,
             )
         )
         bank_account = bank_acc_row.scalar_one_or_none()
         if not bank_account:
             bank_account = BankAccount(
                 org_id=org_id,
-                external_account_id=account_id,
-                provider="nordigen",
                 name=account_id,
             )
             db.add(bank_account)
@@ -335,9 +333,10 @@ async def import_transactions(
 
                 db.add(BankTransaction(
                     bank_account_id=bank_account.id,
+                    org_id=org_id,
                     transaction_date=txn_date,
                     amount=amt,
-                    currency=txn.get("transactionAmount", {}).get("currency", "SEK"),
+                    reference=(txn.get("transactionId") or "")[:255] or None,
                     description=desc,
                 ))
                 imported += 1

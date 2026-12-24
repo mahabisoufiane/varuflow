@@ -191,10 +191,27 @@ async def update_return(
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+def split_by_vat_rate(total: Decimal, sold: list) -> list[tuple[Decimal, Decimal, Decimal]]:
+    """``(rate, without VAT, VAT)`` per rate of what was sold. The parts add up to *total*."""
+    weights: dict[Decimal, Decimal] = {}
+    for line in sold:
+        rate = Decimal(line.tax_rate)
+        weights[rate] = weights.get(rate, Decimal("0")) + line.line_total * (1 + rate / 100)
+    whole = sum(weights.values(), Decimal("0"))
+    if whole <= 0:
+        weights, whole = {Decimal("25"): Decimal("1")}, Decimal("1")
+    parts, left = [], total
+    for i, (rate, weight) in enumerate(weights.items(), 1):
+        share = left if i == len(weights) else (total * weight / whole).quantize(Decimal("0.01"))
+        left -= share
+        net = (share / (1 + rate / 100)).quantize(Decimal("0.01"))
+        parts.append((rate, net, share - net))
+    return parts
+
+
 class ApproveReturn(BaseModel):
     refund_amount: float | None = None
     resolution_notes: str | None = None
-    stripe_payment_intent_id: str | None = None  # if issuing Stripe refund
 
 
 @router.post("/returns/{return_id}/approve")
@@ -204,12 +221,12 @@ async def approve_return(
     member=Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Approve a return: auto-creates draft credit note, restores stock, optionally issues Stripe refund."""
+    """Approve a return: creates a draft credit note and puts the goods back in stock."""
     try:
-        import os
         org_id = member["org_id"]
         rr = await db.scalar(
             select(ReturnRequest).where(ReturnRequest.id == uuid.UUID(return_id), ReturnRequest.org_id == org_id)
+            .with_for_update()  # a double click must not approve it twice
         )
         if not rr:
             raise HTTPException(status_code=404, detail="Return request not found")
@@ -227,18 +244,35 @@ async def approve_return(
         credit_note_id = None
         # Auto-create draft credit note
         try:
-            from app.features.invoicing.credit_note import CreditNote
+            from app.features.invoicing.credit_note import CreditNote, CreditNoteLine, CreditNoteStatus
+            from app.features.invoicing.models import Invoice, InvoiceLineItem
+            from app.services.local_time import local_today
+            invoice = await db.get(Invoice, rr.invoice_id) if rr.invoice_id else None
+            sold = []
+            if invoice and invoice.org_id == org_id:
+                sold = (await db.scalars(select(InvoiceLineItem).where(InvoiceLineItem.invoice_id == invoice.id))).all()
+            total = rr.refund_amount or Decimal("0")
+            parts = split_by_vat_rate(total, [x for x in sold if x.product_id and x.product_id == rr.product_id] or sold)
+            net = sum(n for _, n, _ in parts)
+            reason = f"Return #{str(rr.id)[:8]}" + (f": {rr.description[:80]}" if rr.description else "")
             cn = CreditNote(
                 org_id=org_id,
                 customer_id=rr.customer_id,
                 invoice_id=rr.invoice_id,
-                amount=rr.refund_amount or Decimal("0"),
-                reason=f"Return #{str(rr.id)[:8]}" + (f": {rr.description[:80]}" if rr.description else ""),
-                status="DRAFT",
-                created_at=now,
+                issue_date=local_today(),
+                currency=invoice.currency if invoice else "SEK",
+                subtotal=net,
+                tax_total=total - net,
+                total=total,
+                reason=reason,
+                status=CreditNoteStatus.DRAFT,
             )
-            db.add(cn)
-            await db.flush()
+            cn.lines = [
+                CreditNoteLine(description=reason, quantity=Decimal("1"), unit_price=n, tax_rate=rate, line_total=n, position=i)
+                for i, (rate, n, _) in enumerate(parts)
+            ]
+            async with db.begin_nested():
+                db.add(cn)
             credit_note_id = str(cn.id)
         except Exception as cn_err:
             logger.warning("approve_return: could not create credit note: %s", cn_err)
@@ -246,32 +280,24 @@ async def approve_return(
         # Auto-restore stock if product is known
         if rr.product_id and rr.quantity:
             try:
-                from app.features.inventory.models import StockMovement
-                mv = StockMovement(
-                    org_id=org_id,
-                    product_id=rr.product_id,
-                    movement_type="return",
-                    quantity=rr.quantity,
-                    notes=f"Return request {str(rr.id)[:8]} approved",
-                    created_at=now,
-                )
-                db.add(mv)
+                from app.features.inventory.models import StockLevel, StockMovement, StockMovementType
+                async with db.begin_nested():
+                    level = await db.scalar(
+                        select(StockLevel)
+                        .where(StockLevel.product_id == rr.product_id, StockLevel.org_id == org_id)
+                        .order_by(StockLevel.quantity.desc()).limit(1).with_for_update()
+                    )
+                    if level:
+                        level.quantity += int(rr.quantity)
+                        db.add(StockMovement(
+                            org_id=org_id, product_id=rr.product_id, warehouse_id=level.warehouse_id,
+                            type=StockMovementType.IN, quantity=int(rr.quantity),
+                            note=f"Return request {str(rr.id)[:8]} approved",
+                        ))
             except Exception as stock_err:
                 logger.warning("approve_return: could not adjust stock: %s", stock_err)
 
         await db.commit()
-
-        # Stripe refund (fire and forget on failure)
-        if body.stripe_payment_intent_id and rr.refund_amount:
-            try:
-                import stripe
-                stripe.api_key = os.environ.get("STRIPE_SECRET_KEY", "")
-                stripe.Refund.create(
-                    payment_intent=body.stripe_payment_intent_id,
-                    amount=int(rr.refund_amount * 100),
-                )
-            except Exception as stripe_err:
-                logger.error("approve_return: Stripe refund failed: %s", stripe_err)
 
         return {**_return_out(rr), "credit_note_id": credit_note_id}
     except HTTPException:

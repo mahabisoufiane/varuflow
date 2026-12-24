@@ -73,6 +73,12 @@ def _hash_magic_token(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _is_development() -> bool:
+    """Only here may a sign-in link or code appear in a response. A failed send proves nothing
+    about who is asking, so everywhere else it goes to the inbox or nowhere."""
+    return settings.ENV.strip().lower() == "development"
+
+
 # ── Schemas ──────────────────────────────────────────────────────────────────
 
 class MagicLinkRequest(BaseModel):
@@ -81,7 +87,7 @@ class MagicLinkRequest(BaseModel):
 
 class MagicLinkResponse(BaseModel):
     status: str
-    # Only populated in dev (Resend not configured)
+    # Only populated when ENV=development and the email could not be sent
     dev_magic_url: str | None = None
 
 
@@ -280,10 +286,10 @@ async def request_magic_link(
             magic_url=magic_url,
             org_name=org_name,
         )
-        if not sent:
+        if not sent and _is_development():
             dev_urls.append(magic_url)
 
-    # In dev (Resend not configured), return the first URL directly so
+    # In development, when nothing could be sent, return the first URL so
     # devs can test. We only surface the first to avoid leaking multi-
     # org presence when several customers happen to share the email.
     return MagicLinkResponse(
@@ -441,7 +447,7 @@ async def download_portal_invoice_pdf(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    pdf_bytes = _generate_invoice_pdf(inv)
+    pdf_bytes = _generate_invoice_pdf(inv, await db.get(Organization, org_id))
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -982,7 +988,7 @@ async def request_portal_otp(
 
     Returns ``status=sent`` regardless of match (email enumeration
     defense). Silently skips when a live code was issued in the last
-    60 seconds. In dev (no RESEND_API_KEY) the code is returned in
+    60 seconds. Only with ENV=development is an unsent code returned in
     the response body for testing.
     """
     email_norm = body.email.strip().lower()
@@ -1060,7 +1066,7 @@ async def request_portal_otp(
             expires_in_seconds=otp_svc.OTP_TTL_SECONDS,
             org_name=org_name,
         )
-        if not sent and dev_code is None:
+        if not sent and dev_code is None and _is_development():
             dev_code = issued.code
 
     return OtpRequestResponse(status="sent", dev_code=dev_code)
@@ -1470,7 +1476,12 @@ async def portal_loyalty_redeem(
 
 
 # ── Self-Service: Bookings ─────────────────────────────────────────────────────
-from app.features.bookings.models import Service, Appointment
+from zoneinfo import ZoneInfo
+
+from app.features.bookings.models import Appointment, Service, Staff
+from app.features.hr.staff_availability import StaffAvailabilityOverride
+from app.services import staff_availability
+from app.services.booking_engine import TimeWindow, break_windows_for_day, subtract_windows, working_hours_for_day
 
 
 @router.get("/services")
@@ -1489,6 +1500,26 @@ class BookingIn(BaseModel):
     notes: str | None = None
 
 
+async def _at_work(db: AsyncSession, person: Staff, start: datetime, end: datetime) -> bool:
+    """Is the whole time inside the person's hours that day, outside breaks and days off?"""
+    day = start.astimezone(ZoneInfo("Europe/Stockholm")).replace(hour=0, minute=0, second=0, microsecond=0)
+    overrides = (await db.scalars(
+        select(StaffAvailabilityOverride).where(
+            StaffAvailabilityOverride.staff_id == person.id,
+            StaffAvailabilityOverride.end_at > day,
+            StaffAvailabilityOverride.start_at < day + timedelta(days=1),
+        )
+    )).all()
+    hours = staff_availability.apply_overrides(
+        [staff_availability.Interval(w.start, w.end) for w in working_hours_for_day(person.working_hours, day)],
+        [staff_availability.Override(kind=o.kind, start=o.start_at, end=o.end_at) for o in overrides],
+    )
+    windows = subtract_windows(
+        [TimeWindow(h.start, h.end) for h in hours], break_windows_for_day(person.break_times, day)
+    )
+    return any(w.start <= start and end <= w.end for w in windows)
+
+
 @router.post("/bookings", status_code=201)
 async def portal_create_booking(
     body: BookingIn,
@@ -1496,11 +1527,38 @@ async def portal_create_booking(
     db: AsyncSession = Depends(get_db),
 ):
     customer_id, org_id = ctx
+    service = await db.scalar(
+        select(Service).where(Service.id == uuid.UUID(body.service_id), Service.org_id == org_id, Service.is_active.is_(True))
+    )
+    if not service:
+        raise HTTPException(status_code=404, detail="Service not found")
+    start = datetime.fromisoformat(body.start_time)
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=ZoneInfo("Europe/Stockholm"))
+    end = start + timedelta(minutes=service.duration_minutes)
+    if start < datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Choose a time that is still to come")
+    # One portal booking at a time per company. The question who is free comes after the lock,
+    # in a statement of its own, so that it sees what the one before has booked.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"portal-booking:{org_id}"))))
+    busy = select(Appointment.staff_id).where(
+        Appointment.org_id == org_id, Appointment.status.not_in(("cancelled", "no_show")),
+        Appointment.start_time < end, Appointment.end_time > start,
+    )
+    free = select(Staff).where(Staff.org_id == org_id, Staff.is_active.is_(True), Staff.id.not_in(busy))
+    if service.staff_id:
+        free = free.where(Staff.id == service.staff_id)
+    staff = None
+    for person in (await db.scalars(free.order_by(Staff.name))).all():
+        if await _at_work(db, person, start, end):
+            staff = person
+            break
+    if not staff:
+        raise HTTPException(status_code=409, detail="Nobody is free at this time. Choose another time.")
     appt = Appointment(
-        org_id=org_id, customer_id=customer_id,
-        service_id=uuid.UUID(body.service_id),
-        start_time=datetime.fromisoformat(body.start_time),
-        status="booked", booking_channel="web",
+        org_id=org_id, customer_id=customer_id, service_id=service.id, staff_id=staff.id,
+        start_time=start, end_time=end,
+        status="booked", channel="web",
         notes=body.notes,
     )
     db.add(appt)
@@ -2222,27 +2280,32 @@ async def download_invoices_zip(
 ):
     """ZIP archive containing PDFs for all customer invoices."""
     import io
+    import logging
     import zipfile
     from fastapi.responses import StreamingResponse as SR
 
     customer_id, org_id = portal
     invoices = (await db.execute(
-        select(Invoice).where(
+        select(Invoice)
+        .options(selectinload(Invoice.customer), selectinload(Invoice.line_items))
+        .where(
             Invoice.customer_id == customer_id,
             Invoice.org_id == org_id,
             Invoice.status != InvoiceStatus.DRAFT,
         ).order_by(Invoice.issue_date.desc())
     )).scalars().all()
+    org = await db.get(Organization, org_id)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for inv in invoices:
             try:
-                pdf_bytes = _generate_invoice_pdf(inv)
+                pdf_bytes = _generate_invoice_pdf(inv, org)
                 fname = f"{inv.invoice_number or str(inv.id)}.pdf"
                 zf.writestr(fname, pdf_bytes)
             except Exception:
-                pass  # skip single invoice failures
+                # One bad invoice must not cost the customer the others.
+                logging.getLogger(__name__).exception("portal invoices zip: pdf failed for invoice %s", inv.id)
     buf.seek(0)
     return SR(
         iter([buf.read()]),

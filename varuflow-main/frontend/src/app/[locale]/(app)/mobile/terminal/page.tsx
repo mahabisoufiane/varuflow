@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import { api } from "@/lib/api-client";
 import styles from "./page.module.scss";
 import {
   CreditCard, Wifi, CheckCircle2, XCircle, RefreshCw,
-  Smartphone, Receipt, RotateCcw, Info,
+  Smartphone, Receipt, Info,
 } from "lucide-react";
 
 interface Reader { id: string; label: string; device_type: string; status: string }
@@ -34,6 +36,7 @@ const STATUS_MODULE: Record<string, keyof typeof styles> = {
 const CURRENCIES = ["SEK", "EUR", "NOK", "DKK", "USD"];
 
 export default function TerminalPage() {
+  const t = useTranslations("notAvailable");
   const [readers, setReaders] = useState<Reader[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [amount, setAmount] = useState("");
@@ -43,22 +46,19 @@ export default function TerminalPage() {
   const [receiptEmail, setReceiptEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingReaders, setLoadingReaders] = useState(false);
-
-  // Refund modal
-  const [refundSess, setRefundSess] = useState<Session | null>(null);
-  const [refundAmount, setRefundAmount] = useState("");
-  const [refunding, setRefunding] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function loadData() {
     setLoadingReaders(true);
     try {
       const [readersData, sessionsData] = await Promise.all([
-        api.get<{ readers?: Reader[] }>("/api/mobile/terminal/readers").catch(() => null),
-        api.get<{ sessions?: Session[] }>("/api/mobile/terminal/sessions?limit=25").catch(() => null),
+        api.get<{ readers: Reader[] }>("/api/mobile/terminal/readers"),
+        api.get<{ sessions: Session[] }>("/api/mobile/terminal/sessions?limit=25"),
       ]);
-      if (readersData) setReaders(readersData.readers ?? []);
-      if (sessionsData) setSessions(sessionsData.sessions ?? []);
-    } catch { /* offline */ }
+      setReaders(readersData.readers);
+      setSessions(sessionsData.sessions);
+      setFailed(false);
+    } catch { setFailed(true); }
     finally { setLoadingReaders(false); }
   }
 
@@ -108,28 +108,6 @@ export default function TerminalPage() {
     }
   }
 
-  async function submitRefund() {
-    if (!refundSess?.payment_intent_id) return;
-    const amt = parseFloat(refundAmount);
-    if (!refundAmount || isNaN(amt) || amt <= 0) { toast.error("Enter refund amount"); return; }
-    setRefunding(true);
-    try {
-      await api.post("/api/invoicing/refund", {
-        payment_intent_id: refundSess.payment_intent_id,
-        amount: amt,
-        reason: "requested_by_customer",
-      });
-      toast.success("Refund issued");
-      setSessions(s => s.map(x => x.id === refundSess.id ? { ...x, status: "refunded" } : x));
-      setRefundSess(null);
-      setRefundAmount("");
-    } catch (err: any) {
-      toast.error(err.message || "Refund failed");
-    } finally {
-      setRefunding(false);
-    }
-  }
-
   function StatusBadge({ status }: { status: string }) {
     return (
       <span className={styles[STATUS_MODULE[status] ?? "statusInitiated"]}>
@@ -175,7 +153,9 @@ export default function TerminalPage() {
             <RefreshCw className={`h-3 w-3 ${loadingReaders ? "animate-spin" : ""}`} /> Refresh
           </button>
         </div>
-        {readers.length === 0 ? (
+        {failed ? (
+          <LoadError onRetry={loadData} />
+        ) : readers.length === 0 ? (
           <div className="flex items-center gap-2 rounded-xl border border-dashed border-gray-300 p-4 text-sm text-gray-400">
             <Info className="h-4 w-4" />
             No readers found. Register a Stripe Terminal reader in your Stripe dashboard.
@@ -231,8 +211,9 @@ export default function TerminalPage() {
 
       {/* Session history */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-700 mb-3">Recent Sessions</h2>
-        {sessions.length === 0 ? (
+        <h2 className="text-sm font-semibold text-gray-700 mb-1">Recent Sessions</h2>
+        <p className="mb-3 text-xs text-gray-500">{t("refunds")}</p>
+        {!failed && sessions.length === 0 ? (
           <p className="text-sm text-gray-400">No payment sessions yet.</p>
         ) : (
           <div className="space-y-2">
@@ -262,44 +243,12 @@ export default function TerminalPage() {
                       </button>
                     </>
                   )}
-                  {s.status === "succeeded" && (
-                    <button onClick={() => { setRefundSess(s); setRefundAmount(s.amount); }}
-                      className="flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
-                      <RotateCcw className="h-3 w-3" /> Refund
-                    </button>
-                  )}
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
-
-      {/* Refund modal */}
-      {refundSess && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-4 shadow-xl">
-            <h3 className="font-semibold text-gray-900">Issue Refund</h3>
-            <p className="text-sm text-gray-600">Original: {refundSess.amount} {refundSess.currency}</p>
-            <div>
-              <label className="text-xs font-medium text-gray-700 mb-1 block">Refund amount</label>
-              <div className="flex gap-2">
-                <input className="input flex-1" type="number" step="0.01" value={refundAmount}
-                  onChange={e => setRefundAmount(e.target.value)} />
-                <span className="flex items-center text-sm text-gray-500">{refundSess.currency}</span>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => setRefundSess(null)} className="flex-1 btn-secondary">Cancel</button>
-              <button onClick={submitRefund} disabled={refunding}
-                className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-red-600 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
-                {refunding && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-                Confirm Refund
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

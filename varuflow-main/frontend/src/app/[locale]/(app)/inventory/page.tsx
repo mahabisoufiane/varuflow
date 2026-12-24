@@ -1,9 +1,13 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import { fetchAllPages } from "@/lib/dashboard-totals";
 import { Link } from "@/i18n/navigation";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useIntlLocale } from "@/hooks/useIntlLocale";
+import { formatWhole } from "@/lib/intl-format";
 import { cn } from "@/lib/utils";
 import { cx } from "@/lib/cx";
 import styles from "./page.module.scss";
@@ -41,6 +45,7 @@ interface StockLevel {
 }
 
 function StockBar({ qty, min }: { qty: number; min: number }) {
+  const tag = useIntlLocale();
   const pct = min > 0 ? Math.min(100, Math.round((qty / (min * 3)) * 100)) : 100;
   const color = pct <= 33 ? "bg-red-400" : pct <= 66 ? "bg-amber-400" : "bg-emerald-400";
   return (
@@ -48,19 +53,22 @@ function StockBar({ qty, min }: { qty: number; min: number }) {
       <div className={cx("h-1.5 w-16 rounded-full overflow-hidden", styles.progressBg)}>
         <div className={cn("h-full rounded-full transition-all", color)} style={{ width: `${pct}%` }} />
       </div>
-      <span className="tabular-nums text-[13px] font-semibold vf-text-1">{qty}</span>
+      <span className="tabular-nums text-[13px] font-semibold vf-text-1">{formatWhole(qty, tag)}</span>
     </div>
   );
 }
 
 export default function InventoryPage() {
+  const t = useTranslations();
+  const tag = useIntlLocale();
+  const fmt = (n: number) => formatWhole(n, tag);
   const [stock, setStock]     = useState<StockLevel[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch]   = useState("");
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    api.get<StockLevel[]>("/api/inventory/stock")
+    fetchAllPages((limit, offset) => api.get<StockLevel[]>(`/api/inventory/stock?limit=${limit}&offset=${offset}`))
       .then(setStock)
       .catch((e) => toast.error((e as Error).message))
       .finally(() => setLoading(false));
@@ -86,35 +94,35 @@ export default function InventoryPage() {
   );
 
   const NAV_TILES = [
-    { href: "/inventory/products",        icon: Package,      label: "Products",        sub: `${totalProducts} items`       },
-    { href: "/inventory/warehouses",      icon: Warehouse,    label: "Warehouses",      sub: `${totalWarehouses} locations` },
-    { href: "/inventory/movements",       icon: Activity,     label: "Movements",       sub: "Record stock in/out"          },
-    { href: "/inventory/purchase-orders", icon: ShoppingCart, label: "Purchase Orders", sub: "Reorder from suppliers"       },
-    { href: "/inventory/labels",          icon: Printer,      label: "Labels",          sub: "Print barcodes & QR"          },
-    { href: "/inventory/transfers",       icon: Truck,        label: "Transfers",       sub: "Move stock between warehouses" },
+    { href: "/inventory/products",        icon: Package,      label: t("console.tree.products"), sub: t("app.inventory.itemsCount", { count: totalProducts }) },
+    { href: "/inventory/warehouses",      icon: Warehouse,    label: t("console.tree.warehouses"), sub: t("app.inventory.locationsCount", { count: totalWarehouses }) },
+    { href: "/inventory/movements",       icon: Activity,     label: t("app.inventory.movements"), sub: t("app.inventory.movementsText") },
+    { href: "/inventory/purchase-orders", icon: ShoppingCart, label: t("console.tree.purchaseOrders"), sub: t("app.inventory.purchaseOrdersText") },
+    { href: "/inventory/labels",          icon: Printer,      label: t("app.inventory.labels"), sub: t("app.inventory.labelsText") },
+    { href: "/inventory/transfers",       icon: Truck,        label: t("app.inventory.transfers"), sub: t("app.inventory.transfersText") },
   ];
 
   return (
     <div className="space-y-6">
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight vf-text-1">Inventory</h1>
-          <p className="text-xs vf-text-m mt-0.5">Stock levels across all warehouses</p>
+          <h1 className="text-xl font-bold tracking-tight vf-text-1">{t("nav.inventory")}</h1>
+          <p className="text-xs vf-text-m mt-0.5">{t("app.inventory.subtitle")}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={handleExportExcel}
             disabled={exporting}
             className="vf-btn-ghost text-xs disabled:opacity-50"
-            title="Download as Excel"
+            title={t("app.common.excelTitle")}
           >
             <FileDown className="h-3.5 w-3.5" />
-            {exporting ? "Exporting…" : "Excel"}
+            {exporting ? t("app.common.exporting") : "Excel"}
           </button>
           <Link href="/inventory/products/new" className="vf-btn text-xs">
-            <Plus className="h-3.5 w-3.5" />Add product
+            <Plus className="h-3.5 w-3.5" />{t("app.dashboard.addProduct")}
           </Link>
         </div>
       </div>
@@ -122,15 +130,15 @@ export default function InventoryPage() {
       {/* ── KPI strip ───────────────────────────────────────────────────── */}
       <Stagger className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
-          { label: "Products",   value: totalProducts,   icon: <Package className="h-4 w-4" />,      col: "text-indigo-400 bg-indigo-500/10"  },
-          { label: "Warehouses", value: totalWarehouses, icon: <Warehouse className="h-4 w-4" />,    col: "text-violet-400 bg-violet-500/10"  },
-          { label: "Low stock",  value: lowStock.length, icon: <TrendingDown className="h-4 w-4" />, col: lowStock.length > 0 ? "text-red-400 bg-red-500/10" : "text-emerald-400 bg-emerald-500/10" },
-          { label: "Healthy",    value: healthyCount,    icon: <CheckCircle2 className="h-4 w-4" />, col: "text-emerald-400 bg-emerald-500/10" },
+          { label: t("console.tree.products"), value: totalProducts,   icon: <Package className="h-4 w-4" />,      col: "text-indigo-400 bg-indigo-500/10"  },
+          { label: t("console.tree.warehouses"), value: totalWarehouses, icon: <Warehouse className="h-4 w-4" />,    col: "text-violet-400 bg-violet-500/10"  },
+          { label: t("app.dashboard.lowStock"), value: lowStock.length, icon: <TrendingDown className="h-4 w-4" />, col: lowStock.length > 0 ? "text-red-400 bg-red-500/10" : "text-emerald-400 bg-emerald-500/10" },
+          { label: t("app.inventory.healthy"), value: healthyCount,    icon: <CheckCircle2 className="h-4 w-4" />, col: "text-emerald-400 bg-emerald-500/10" },
         ].map(({ label, value, icon, col }) => (
           <StaggerItem key={label} className={cx("vf-section", styles.kpiCard)}>
             <div className={cn("inline-flex h-9 w-9 items-center justify-center rounded-xl mb-3", col)}>{icon}</div>
             <p className="text-[10px] font-semibold vf-text-m uppercase tracking-wide mb-1">{label}</p>
-            <p className="text-xl font-bold tabular-nums vf-text-1">{loading ? "—" : value}</p>
+            <p className="text-xl font-bold tabular-nums vf-text-1">{loading ? "—" : fmt(value)}</p>
           </StaggerItem>
         ))}
       </Stagger>
@@ -157,7 +165,7 @@ export default function InventoryPage() {
         <div className={cx("rounded-xl p-5", styles.alertBanner)}>
           <div className="flex items-center gap-2 mb-4">
             <AlertTriangle className="h-4 w-4 text-red-400" />
-            <h2 className="text-[13px] font-semibold text-red-400">Low stock alerts</h2>
+            <h2 className="text-[13px] font-semibold text-red-400">{t("app.dashboard.lowStockAlerts")}</h2>
             <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">
               {lowStock.length}
             </span>
@@ -173,15 +181,15 @@ export default function InventoryPage() {
                   <p className="text-xs vf-text-m">{s.product.sku} · {s.warehouse.name}</p>
                 </div>
                 <div className="text-right shrink-0">
-                  <p className="text-[14px] font-bold text-red-400 tabular-nums">{s.quantity}</p>
-                  <p className="text-[11px] vf-text-m">min {s.min_threshold}</p>
+                  <p className="text-[14px] font-bold text-red-400 tabular-nums">{fmt(s.quantity)}</p>
+                  <p className="text-[11px] vf-text-m">{t("app.common.minQty", { qty: fmt(s.min_threshold) })}</p>
                 </div>
               </div>
             ))}
           </div>
           <Link href="/inventory/purchase-orders/new"
             className={cx("mt-3 flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold text-red-400 hover:bg-red-500/10 transition-colors", styles.alertDot)}>
-            <ShoppingCart className="h-3.5 w-3.5" />Create purchase order
+            <ShoppingCart className="h-3.5 w-3.5" />{t("app.inventory.createPo")}
           </Link>
         </div>
       )}
@@ -189,13 +197,13 @@ export default function InventoryPage() {
       {/* ── Stock table ──────────────────────────────────────────────────── */}
       <div className="vf-section">
         <div className="vf-section-header">
-          <h2 className="text-[13px] font-semibold vf-text-1">All stock levels</h2>
+          <h2 className="text-[13px] font-semibold vf-text-1">{t("app.inventory.allLevels")}</h2>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 vf-text-m pointer-events-none" />
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search product or SKU…"
+              placeholder={t("app.inventory.searchPlaceholder")}
               className="vf-input text-xs pl-8 w-52 h-[34px]"
             />
           </div>
@@ -214,18 +222,18 @@ export default function InventoryPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             illustration={<EmptyInventory />}
-            title={search ? "No results found" : "No stock data yet"}
-            description={search ? "Try a different search term" : "Add products to see stock levels here"}
+            title={search ? t("common.noResults") : t("app.inventory.noStock")}
+            description={search ? t("app.common.tryAnotherSearch") : t("app.inventory.noStockText")}
           />
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className={styles.tableHeader}>
-                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m">Product</th>
-                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m">SKU</th>
-                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m hidden md:table-cell">Warehouse</th>
-                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m">Stock level</th>
-                <th className="px-5 py-3 text-center text-[11px] font-semibold uppercase tracking-wide vf-text-m hidden sm:table-cell">Status</th>
+                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m">{t("app.common.product")}</th>
+                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m">{t("app.common.sku")}</th>
+                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m hidden md:table-cell">{t("app.common.warehouse")}</th>
+                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wide vf-text-m">{t("app.inventory.stockLevel")}</th>
+                <th className="px-5 py-3 text-center text-[11px] font-semibold uppercase tracking-wide vf-text-m hidden sm:table-cell">{t("app.common.status")}</th>
               </tr>
             </thead>
             <tbody>
@@ -252,16 +260,16 @@ export default function InventoryPage() {
                   <td className="px-5 py-3.5 text-[13px] vf-text-2 hidden md:table-cell">{s.warehouse.name}</td>
                   <td className="px-5 py-3.5">
                     <StockBar qty={s.quantity} min={s.min_threshold} />
-                    <p className="text-[11px] vf-text-m mt-0.5">min {s.min_threshold} {s.product.unit}</p>
+                    <p className="text-[11px] vf-text-m mt-0.5">{t("app.common.minQty", { qty: fmt(s.min_threshold) })} {s.product.unit}</p>
                   </td>
                   <td className="px-5 py-3.5 text-center hidden sm:table-cell">
                     {s.is_low ? (
                       <span className="pill-overdue">
-                        <AlertTriangle className="h-3 w-3" />Low
+                        <AlertTriangle className="h-3 w-3" />{t("app.inventory.low")}
                       </span>
                     ) : (
                       <span className="pill-paid">
-                        <CheckCircle2 className="h-3 w-3" />OK
+                        <CheckCircle2 className="h-3 w-3" />{t("app.inventory.ok")}
                       </span>
                     )}
                   </td>

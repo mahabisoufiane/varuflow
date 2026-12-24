@@ -8,7 +8,7 @@ import { api } from "@/lib/api-client";
 const SOURCES = ["invoices", "customers", "expenses", "products"] as const;
 const FIELDS: Record<string, { text: string[]; numeric: string[] }> = {
   invoices:  { text: ["status", "currency"], numeric: ["total_amount", "subtotal", "tax_amount", "paid_amount", "outstanding_amount"] },
-  customers: { text: ["country", "currency"], numeric: ["credit_limit"] },
+  customers: { text: ["status"], numeric: ["invoiced_amount", "invoice_count", "payment_terms_days"] },
   expenses:  { text: ["category", "currency", "status"], numeric: ["amount"] },
   products:  { text: ["category", "unit"], numeric: ["unit_price", "cost_price"] },
 };
@@ -31,9 +31,9 @@ interface RunResult { columns: string[]; rows: Record<string, unknown>[]; total:
 const defaultConfig = (source = "invoices"): ReportConfig => ({
   source,
   filters: [],
-  group_by: ["status"],
-  aggregates: [{ fn: "sum", field: "total_amount", alias: "revenue" }, { fn: "count", field: "*", alias: "count" }],
-  sort_by: "revenue",
+  group_by: [FIELDS[source].text[0]],
+  aggregates: [{ fn: source === "products" ? "avg" : "sum", field: FIELDS[source].numeric[0], alias: "value" }, { fn: "count", field: "*", alias: "count" }],
+  sort_by: "value",
   sort_dir: "desc",
 });
 

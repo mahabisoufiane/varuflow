@@ -5,7 +5,7 @@ import { useLocale } from "next-intl";
 import { api } from "@/lib/api-client";
 import {
   ShoppingBag, Users, Bell, BookOpen, Building2, Plug,
-  CheckCircle2, Circle, ExternalLink, Zap,
+  CheckCircle2, Circle, ExternalLink,
 } from "lucide-react";
 
 interface ConnectorCard {
@@ -28,11 +28,9 @@ const CONNECTORS: ConnectorCard[] = [
   { id: "visma", name: "Visma eEkonomi", description: "Push invoices and customers to Visma accounting", category: "Accounting", icon: <BookOpen className="h-6 w-6" />, href: "integrations/accounting", statusEndpoint: "/api/integrations/visma/status" },
   { id: "bokio", name: "Bokio", description: "Sync with Bokio bookkeeping (invite-only beta)", category: "Accounting", icon: <BookOpen className="h-6 w-6" />, href: "integrations/accounting", statusEndpoint: "/api/integrations/bokio/status" },
   { id: "nordigen", name: "Open Banking (GoCardless)", description: "Import bank transactions from 2 000+ European banks", category: "Banking", icon: <Building2 className="h-6 w-6" />, href: "integrations/banking" },
-  { id: "zapier", name: "Zapier", description: "Connect Varuflow to 6 000+ apps with no code", category: "Automation", icon: <Zap className="h-6 w-6" />, href: "integrations/zapier" },
-  { id: "make", name: "Make (formerly Integromat)", description: "Build visual automation workflows with Varuflow triggers", category: "Automation", icon: <Zap className="h-6 w-6" />, href: "integrations/zapier" },
 ];
 
-const CATEGORIES = ["E-commerce", "CRM", "Notifications", "Accounting", "Banking", "Automation"];
+const CATEGORIES = ["E-commerce", "CRM", "Notifications", "Accounting", "Banking"];
 
 export default function IntegrationsPage() {
   const locale = useLocale();
@@ -67,7 +65,7 @@ export default function IntegrationsPage() {
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Integrations Marketplace</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Connect Varuflow to your existing tools — e-commerce, CRM, accounting, banking, and automation.
+          Connect Varuflow to your existing tools — e-commerce, CRM, accounting, and banking.
         </p>
       </div>
 

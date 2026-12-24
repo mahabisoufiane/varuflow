@@ -65,7 +65,7 @@ jobs:
         continue-on-error: true
 
       - name: Run migrations
-        run: poetry run alembic upgrade head
+        run: poetry run alembic upgrade heads
 
       - name: Tenant isolation (security gate)
         run: poetry run pytest tests/test_tenant_isolation.py -v --tb=short

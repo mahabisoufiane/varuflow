@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
+from app.features.auth.organization import Organization
+from app.services.local_time import local_today
+from app.services.sales_figures import collected, low_stock_count
 from app.features.mobile.home_screen_widget import HomeScreenWidget, WidgetDataSnapshot
 
 logger = logging.getLogger(__name__)
@@ -194,42 +197,28 @@ async def refresh_snapshot(
     try:
         org_id = _org_id(ctx)
         now = datetime.now(timezone.utc)
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         expires_at = now + timedelta(minutes=15)
 
         if widget_type == "today_bookings":
             row = await db.execute(
                 text(
-                    "SELECT COUNT(*) FROM bookings "
-                    "WHERE org_id = :org_id AND DATE(start_time AT TIME ZONE 'UTC') = DATE(:today)"
-                    " AND deleted_at IS NULL"
+                    "SELECT COUNT(*) FROM appointments "
+                    "WHERE org_id = :org_id AND status NOT IN ('cancelled', 'no_show') "
+                    "AND CAST(start_time AT TIME ZONE 'Europe/Stockholm' AS date) = :today"
                 ),
-                {"org_id": str(org_id), "today": today_start},
+                {"org_id": str(org_id), "today": local_today()},
             )
             count = int(row.scalar() or 0)
             data: Any = {"count": count, "label": "Today's bookings"}
 
         elif widget_type == "today_revenue":
-            row = await db.execute(
-                text(
-                    "SELECT COALESCE(SUM(total_amount), 0) FROM invoices "
-                    "WHERE org_id = :org_id AND status = 'paid' "
-                    "AND updated_at >= :start AND deleted_at IS NULL"
-                ),
-                {"org_id": str(org_id), "start": today_start},
-            )
-            total = float(row.scalar() or 0)
-            data = {"amount": total, "currency": "SEK", "label": "Today's revenue"}
+            today = local_today()
+            total = float(await collected(db, org_id, today, today))
+            currency = await db.scalar(select(Organization.base_currency).where(Organization.id == org_id)) or "SEK"
+            data = {"amount": total, "currency": currency, "label": "Today's revenue"}
 
         elif widget_type == "low_stock":
-            row = await db.execute(
-                text(
-                    "SELECT COUNT(*) FROM stock_levels "
-                    "WHERE org_id = :org_id AND quantity <= reorder_point"
-                ),
-                {"org_id": str(org_id)},
-            )
-            count = int(row.scalar() or 0)
+            count = await low_stock_count(db, org_id)
             data = {"count": count, "label": "Low stock items"}
 
         else:

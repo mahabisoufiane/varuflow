@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
+from app.services.outside_address import public_https_url
 from app.middleware.plan_check import require_plan
 from .models import Deal
 from app.features.integrations.models import IntegrationConfig
@@ -339,7 +340,7 @@ async def salesforce_connect(
 ):
     org_id = _org(ctx)
     try:
-        instance = body.instance_url.rstrip("/")
+        instance = await public_https_url(body.instance_url)
         # Validate token via /services/data endpoint
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(
