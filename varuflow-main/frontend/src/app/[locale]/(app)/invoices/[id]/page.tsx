@@ -228,6 +228,12 @@ export default function InvoiceDetailPage() {
                 <Mail className="mr-1.5 h-3.5 w-3.5" />{t(receiptSending ? "sending" : "receipt")}
               </Button>
             )}
+            {/* A payment already made by card stays visible. */}
+            {!CARD_PAYMENTS_OPEN && invoice.stripe_payment_link_status === "paid" && (
+              <span className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium bg-green-100 text-green-700">
+                <CheckCircle2 className="h-3 w-3" />{t("linkPaid")}
+              </span>
+            )}
             {CARD_PAYMENTS_OPEN && (invoice.status === "SENT" || invoice.status === "OVERDUE") && invoice.customer.email && (
               invoice.stripe_payment_link_url && invoice.stripe_payment_link_status !== "expired" ? (
                 <div className="flex items-center gap-1.5">

@@ -224,24 +224,26 @@ export default function StorefrontConfigPage() {
         </div>
 
         {/* Payment methods */}
-        <div>
-          <label className="text-sm font-medium text-gray-700">Payment methods</label>
-          <p className="text-xs text-gray-400 mb-2">Card is always required</p>
-          <div className="flex gap-3 flex-wrap">
-            {PAYMENT_OPTIONS.map((opt) => (
-              <label key={opt.value} className="flex items-center gap-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={paymentMethods.includes(opt.value)}
-                  onChange={() => togglePaymentMethod(opt.value)}
-                  disabled={opt.value === "card"}
-                  className="rounded"
-                />
-                {opt.label}
-              </label>
-            ))}
+        {CARD_PAYMENTS_OPEN && (
+          <div>
+            <label className="text-sm font-medium text-gray-700">Payment methods</label>
+            <p className="text-xs text-gray-400 mb-2">Card is always required</p>
+            <div className="flex gap-3 flex-wrap">
+              {PAYMENT_OPTIONS.map((opt) => (
+                <label key={opt.value} className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={paymentMethods.includes(opt.value)}
+                    onChange={() => togglePaymentMethod(opt.value)}
+                    disabled={opt.value === "card"}
+                    className="rounded"
+                  />
+                  {opt.label}
+                </label>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Currency */}
         <div>

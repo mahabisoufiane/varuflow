@@ -1900,8 +1900,8 @@ async def _trial_day_1_fr(*, to_email: str, tokens: dict) -> bool:
         "<li><strong>Ajoutez des lignes</strong> — tapez un nom de produit ou "
         "sélectionnez-en un dans votre catalogue. Quantités et prix se "
         "calculent automatiquement.</li>"
-        "<li><strong>Envoyez ou téléchargez</strong> — envoyez un lien de "
-        "paiement directement à votre client, ou téléchargez un PDF.</li>"
+        "<li><strong>Envoyez ou téléchargez</strong> — envoyez la facture "
+        "directement à votre client, ou téléchargez un PDF.</li>"
         "</ol>"
         + _cta_button("Créer ma première facture →", new_url, "#16a34a")
         + "<p>L'ensemble du processus prend moins de 5 minutes la première fois.</p>"
