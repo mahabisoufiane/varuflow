@@ -19,6 +19,7 @@ from ._shared import (  # noqa: F401
 )
 from .customers import router as _customers_router
 from .invoices import router as _invoices_router
+from .payment_links import public_router as _stripe_webhook_router
 from .payment_links import router as _payment_links_router
 from .payments import router as _payments_router
 
@@ -44,6 +45,7 @@ router.include_router(_payment_links_router)
 from . import credit_notes, disputes, invoice_activity, invoice_notes, invoice_tags, invoice_templates, quote_comparisons, quotes, receipt_exports, recurring
 
 standalone_router = APIRouter()
+standalone_router.include_router(_stripe_webhook_router)
 standalone_router.include_router(credit_notes.router)
 standalone_router.include_router(disputes.router)
 standalone_router.include_router(invoice_activity.router)

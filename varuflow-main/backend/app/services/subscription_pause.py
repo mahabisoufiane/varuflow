@@ -133,23 +133,28 @@ class PauseCommand:
     pause_collection: dict
 
 
-def build_pause_command(subscription_id: str) -> PauseCommand:
+def build_pause_command(
+    subscription_id: str, resumes_at: datetime | None = None
+) -> PauseCommand:
     """Build the Stripe pause request. We use ``behavior='void'`` so
     no invoices are generated during the pause — the customer pays
     for zero days of service. ``mark_uncollectible`` would still
     create invoices that we'd have to reconcile later."""
     if not subscription_id:
         raise ValueError("subscription_id_required")
+    pause_collection: dict = {"behavior": "void"}
+    if resumes_at is not None:
+        # Stripe then resumes by itself, also when our nightly job does not run.
+        pause_collection["resumes_at"] = int(resumes_at.timestamp())
     return PauseCommand(
         subscription_id=subscription_id,
-        pause_collection={"behavior": "void"},
+        pause_collection=pause_collection,
     )
 
 
 def build_resume_command(subscription_id: str) -> PauseCommand:
-    """Build the Stripe resume request. Stripe interprets an empty
-    ``pause_collection`` object as "lift the pause and resume
-    collection immediately"."""
+    """Build the Stripe resume request: an empty ``pause_collection`` lifts the pause.
+    The API wants the empty value as ``""``, which ``subscription_billing`` sends."""
     if not subscription_id:
         raise ValueError("subscription_id_required")
     return PauseCommand(

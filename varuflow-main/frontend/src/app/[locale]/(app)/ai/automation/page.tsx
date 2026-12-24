@@ -4,6 +4,7 @@ import { api } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle, RefreshCw, TrendingUp, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import { useRouter } from "@/i18n/navigation";
 import { useLocale } from "next-intl";
 import styles from "./page.module.scss";
@@ -72,9 +73,11 @@ export default function AutomationPage() {
   const [anomalies, setAnomalies] = useState<AnomalyResponse | null>(null);
   const [matches, setMatches] = useState<BankMatchResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function load(t: Tab) {
     setLoading(true);
+    setFailed(false);
     try {
       if (t === "cashflow" && !cashflow) {
         const d = await api.get("/api/ai/cashflow");
@@ -89,7 +92,7 @@ export default function AutomationPage() {
     } catch (e: unknown) {
       const err = e as { status?: number };
       if (err.status === 401) router.push("/auth/login");
-      else toast.error("Failed to load data.");
+      else setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -104,7 +107,7 @@ export default function AutomationPage() {
 
   async function confirmMatch(txId: string, invoiceId: string) {
     try {
-      await api.post(`/api/ai/bank-match/${txId}/confirm`, { invoice_id: invoiceId });
+      await api.post(`/api/ai/bank-match/${txId}/confirm?invoice_id=${invoiceId}`, {});
       toast.success("Match confirmed.");
       setMatches(null);
       load("bankmatch");
@@ -150,6 +153,8 @@ export default function AutomationPage() {
       </div>
 
       {loading && <p className="text-sm text-gray-400 animate-pulse">Loading…</p>}
+
+      {!loading && failed && <LoadError onRetry={() => load(tab)} />}
 
       {/* Cash Flow */}
       {tab === "cashflow" && cashflow && (

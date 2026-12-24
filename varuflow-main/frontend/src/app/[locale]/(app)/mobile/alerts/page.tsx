@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useRouter, useParams } from "next/navigation";
@@ -59,6 +60,7 @@ export default function LockScreenAlertsPage() {
 
   const [alerts, setAlerts] = useState<LockScreenAlert[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<FilterTab>("all");
   const [dismissingId, setDismissingId] = useState<string | null>(null);
   const [dismissingAll, setDismissingAll] = useState(false);
@@ -67,16 +69,18 @@ export default function LockScreenAlertsPage() {
   useEffect(() => {
     const fetchAll = async () => {
       try {
-        const [alertsData, countData] = await Promise.all([
-          api.get<LockScreenAlert[]>("/api/lock-screen-alerts"),
+        // The API lists open and dismissed alerts separately.
+        const [open, dismissed, countData] = await Promise.all([
+          api.get<LockScreenAlert[]>("/api/lock-screen-alerts/?is_dismissed=false&limit=200"),
+          api.get<LockScreenAlert[]>("/api/lock-screen-alerts/?is_dismissed=true&limit=200"),
           api.get<{ count: number }>("/api/lock-screen-alerts/count").catch(() => ({ count: 0 })),
         ]);
-        setAlerts(alertsData);
+        setAlerts([...open, ...dismissed]);
         setBadgeCount(countData.count);
       } catch (e: unknown) {
         const err = e as { status?: number; message?: string };
         if (err.status === 401) { router.push(`/${locale}/auth/login`); return; }
-        toast.error(err.message ?? "Failed to load alerts");
+        setFailed(true);
       } finally {
         setLoading(false);
       }
@@ -132,6 +136,8 @@ export default function LockScreenAlertsPage() {
     { key: "active", label: "Active", count: activeCount },
     { key: "dismissed", label: "Dismissed", count: alerts.length - activeCount },
   ];
+
+  if (failed) return <LoadError />;
 
   return (
     <div className="space-y-6">

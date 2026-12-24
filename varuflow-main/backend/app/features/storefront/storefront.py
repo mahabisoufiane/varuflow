@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
+from app.services import card_payments
 from .models import CartSession, OnlineOrder, OnlineOrderItem, Storefront
 from app.features.inventory.models import Product
 
@@ -335,6 +336,8 @@ async def checkout(
     body: CheckoutBody,
     db: AsyncSession = Depends(get_db),
 ):
+    # First of all, so that no address is saved and no "you left something" mail follows.
+    card_payments.require_open()
     try:
         sf = await _get_storefront(slug, db)
         cart = await _get_cart(token, sf.id, db)

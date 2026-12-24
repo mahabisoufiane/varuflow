@@ -24,7 +24,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Path, APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -302,8 +302,8 @@ class RoyaltyCalculateIn(BaseModel):
 @router.post("/royalties/calculate/{agreement_id}/{period}", response_model=RoyaltyOut)
 async def calculate_royalty(
     agreement_id: uuid.UUID,
-    period: str,    # YYYY-MM
     body: RoyaltyCalculateIn,
+    period: str = Path(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
@@ -469,8 +469,9 @@ async def push_catalog(
             if existing:
                 existing.name = src.name
                 existing.description = src.description
-                existing.price = src.price
-                existing.cost = src.cost
+                existing.sell_price = src.sell_price
+                existing.purchase_price = src.purchase_price
+                existing.tax_rate = src.tax_rate
                 existing.unit = src.unit
                 updated_count += 1
             else:
@@ -479,10 +480,11 @@ async def push_catalog(
                     name=src.name,
                     sku=src.sku,
                     description=src.description,
-                    price=src.price,
-                    cost=src.cost,
+                    sell_price=src.sell_price,
+                    purchase_price=src.purchase_price,
+                    tax_rate=src.tax_rate,
+                    category=src.category,
                     unit=src.unit,
-                    stock_quantity=Decimal("0"),
                 )
                 db.add(clone)
                 created_count += 1

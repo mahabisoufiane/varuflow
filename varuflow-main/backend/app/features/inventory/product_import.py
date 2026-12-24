@@ -31,11 +31,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
+from app.middleware.plan_check import enforce_limit, get_limit_key
+from app.services.plan_limits import RESOURCE_PRODUCTS
 from .models import Product
 from app.features.auth.organization import OrgRole, Organization
 from app.services import product_import as svc_69
@@ -108,6 +110,12 @@ async def bulk_import_products(
         )
         for p in rows.scalars().all():
             existing_map[p.sku] = p
+
+    # The same limit as adding one by one. The last new row must still fit.
+    new_rows = len({r.sku for r in parsed.rows} - existing_map.keys())
+    if new_rows:
+        have = await db.scalar(select(func.count()).select_from(Product).where(Product.org_id == member.org_id)) or 0
+        enforce_limit(await get_limit_key(member, db), RESOURCE_PRODUCTS, have + new_rows - 1)
 
     created = 0
     updated = 0

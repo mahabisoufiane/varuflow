@@ -7,6 +7,8 @@ from typing import Annotated
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.base import StrictModel
+from app.services import card_payments
+from app.services.local_time import local_today
 from .models import InvoiceStatus, PaymentMethod
 
 PositiveDecimal = Annotated[Decimal, Field(gt=0, le=Decimal("1000000"))]
@@ -20,6 +22,7 @@ class CustomerCreate(StrictModel):
     vat_number: str | None = Field(None, max_length=30)
     email: str | None = Field(None, max_length=255)
     phone: str | None = Field(None, max_length=50)
+    whatsapp_number: str | None = Field(None, max_length=50)
     address: str | None = Field(None, max_length=500)
     payment_terms_days: int = Field(30, ge=0, le=365)
 
@@ -54,6 +57,7 @@ class CustomerUpdate(StrictModel):
     vat_number: str | None = Field(None, max_length=30)
     email: str | None = Field(None, max_length=255)
     phone: str | None = Field(None, max_length=50)
+    whatsapp_number: str | None = Field(None, max_length=50)
     address: str | None = Field(None, max_length=500)
     payment_terms_days: int | None = Field(None, ge=0, le=365)
     # Reactivate an archived customer (DELETE /customers/{id} flips
@@ -82,6 +86,7 @@ class CustomerOut(BaseModel):
     vat_number: str | None
     email: str | None
     phone: str | None
+    whatsapp_number: str | None = None
     address: str | None
     payment_terms_days: int
     is_active: bool
@@ -144,7 +149,7 @@ class InvoiceCreate(StrictModel):
         # that shows up nowhere until that year arrives. Matches the
         # symmetric `payment_date > today` guard already in
         # record_payment.
-        if v > date.today():
+        if v > local_today():
             raise ValueError("issue_date cannot be in the future")
         return v
 
@@ -172,6 +177,7 @@ class InvoiceOut(BaseModel):
     subtotal: Decimal
     vat_amount: Decimal
     total_sek: Decimal
+    currency: str = "SEK"
     notes: str | None
     stripe_payment_link_url: str | None = None
     stripe_payment_link_status: str | None = None
@@ -183,6 +189,11 @@ class InvoiceOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_validator("stripe_payment_link_url")
+    @classmethod
+    def _no_link_while_closed(cls, v: str | None):
+        return card_payments.link_or_none(v)
+
 
 class InvoiceSummary(BaseModel):
     id: uuid.UUID
@@ -192,6 +203,7 @@ class InvoiceSummary(BaseModel):
     due_date: date
     status: InvoiceStatus
     total_sek: Decimal
+    currency: str = "SEK"
     created_at: datetime
 
     model_config = {"from_attributes": True}

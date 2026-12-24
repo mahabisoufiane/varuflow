@@ -65,6 +65,8 @@ export default function ResourceTree({
   className?: string;
 }) {
   const t = useTranslations("console");
+  const tShell = useTranslations("app.shell");
+  const tCommon = useTranslations("app.common");
   const pathname = usePathname(); // next-intl → already locale-stripped
   const router = useRouter();
   const { role, allowedModules } = useRole();
@@ -110,7 +112,7 @@ export default function ResourceTree({
           <button
             type="button"
             onClick={() => setQuery("")}
-            aria-label="Clear"
+            aria-label={tCommon("clear")}
             className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
           >
             <X className="h-3.5 w-3.5" />
@@ -123,7 +125,7 @@ export default function ResourceTree({
         role="tree"
         tabIndex={0}
         onKeyDown={onKeyDown}
-        aria-label="Resource tree"
+        aria-label={tShell("navigationTree")}
         className="flex-1 overflow-y-auto px-1 pb-2 outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
       >
         {visible.length === 0 ? (
@@ -153,7 +155,7 @@ export default function ResourceTree({
                 {hasChildren ? (
                   <button
                     type="button"
-                    aria-label={expanded ? "Collapse" : "Expand"}
+                    aria-label={expanded ? tShell("collapseItem") : tShell("expandItem")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggle(node.id);

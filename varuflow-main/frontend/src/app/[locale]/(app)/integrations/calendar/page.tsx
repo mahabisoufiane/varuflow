@@ -32,7 +32,7 @@ const DIRECTION_ICONS: Record<SyncDirection, React.ReactNode> = {
 };
 
 export default function CalendarSyncPage() {
-  const t      = useTranslations();
+  const t      = useTranslations("calendarSync");
   const router = useRouter();
   const locale = useLocale();
 
@@ -41,10 +41,10 @@ export default function CalendarSyncPage() {
   const [connecting, setConnecting] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get<ConnectedCalendar[]>("/api/merchant-calendar-sync")
-      .then(setCalendars)
+    api.get<{ items: ConnectedCalendar[] }>("/api/merchant-calendar-sync")
+      .then((r) => setCalendars(r.items))
       .catch((e: Error) => {
-        if (e.message.includes("session")) router.push(`/${locale}/auth/login`);
+        if ((e as { status?: number }).status === 401) router.push(`/${locale}/auth/login`);
         else toast.error(e.message);
       })
       .finally(() => setLoading(false));
@@ -54,8 +54,7 @@ export default function CalendarSyncPage() {
     setConnecting(provider);
     try {
       await api.post("/api/merchant-calendar-sync", { provider });
-      const updated = await api.get<ConnectedCalendar[]>("/api/merchant-calendar-sync");
-      setCalendars(updated);
+      setCalendars((await api.get<{ items: ConnectedCalendar[] }>("/api/merchant-calendar-sync")).items);
       toast.success(t("calendarConnected"));
     } catch (e: unknown) {
       toast.error((e as Error).message);

@@ -94,6 +94,7 @@ class SupplierCreditNote(Base):
         back_populates="supplier_credit_note",
         cascade="all, delete-orphan",
         order_by="SupplierCreditNoteLine.position",
+        lazy="selectin",  # an async session cannot load them later
     )
 
 

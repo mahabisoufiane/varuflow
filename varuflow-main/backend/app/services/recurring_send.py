@@ -243,12 +243,13 @@ async def _send_email_channel(
     """
     from app.features.invoicing.router import _generate_invoice_pdf
     from app.services.email import send_invoice_email
+    from app.services.invoice_balance import payable
 
     if not invoice.customer or not invoice.customer.email:
         return False, "customer_has_no_email"
 
     try:
-        pdf_bytes = _generate_invoice_pdf(invoice)
+        pdf_bytes = _generate_invoice_pdf(invoice, org)
     except Exception as e:  # noqa: BLE001 — surface the reason to the audit log
         logger.exception("auto_send pdf generation failed inv=%s", invoice.id)
         return False, f"pdf_generation_failed: {e!r}"
@@ -258,7 +259,8 @@ async def _send_email_channel(
             to_email=invoice.customer.email,
             customer_name=invoice.customer.company_name,
             invoice_number=invoice.invoice_number,
-            total_sek=f"{invoice.total_sek:.2f}",
+            total_sek=f"{payable(invoice):.2f}",
+            currency=invoice.currency,
             due_date=str(invoice.due_date),
             pdf_bytes=pdf_bytes,
             org_name=org.name,
@@ -353,7 +355,8 @@ async def auto_send_invoice(
 
     # Block auto-send for FREE orgs — trial expired or not subscribed.
     from app.features.auth.organization import OrgPlan
-    if org.plan == OrgPlan.FREE:
+    from app.services.plan_access import effective_plan
+    if effective_plan(org) == OrgPlan.FREE:
         logger.info(
             "recurring_send blocked: org on FREE plan",
             extra={"org_id": str(org.id), "invoice_id": str(invoice.id)},

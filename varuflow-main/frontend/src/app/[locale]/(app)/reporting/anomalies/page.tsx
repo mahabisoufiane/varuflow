@@ -54,7 +54,7 @@ export default function AnomaliesPage() {
 
   const fetchUnread = useCallback(async () => {
     try {
-      const data = await api.get<UnreadCount>("/api/anomalies/unread-count");
+      const data = await api.get<UnreadCount>("/api/anomaly-notifications/unread-count");
       setUnread(data);
     } catch {
       // non-critical
@@ -69,7 +69,7 @@ export default function AnomaliesPage() {
       if (severityFilter !== "all") params.set("severity", severityFilter);
       if (isReadFilter === "unread") params.set("is_read", "false");
       const query = params.toString() ? `?${params.toString()}` : "";
-      setItems(await api.get<Anomaly[]>(`/api/anomalies${query}`));
+      setItems(await api.get<Anomaly[]>(`/api/anomaly-notifications${query}`));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to load anomalies");
     } finally {
@@ -85,7 +85,7 @@ export default function AnomaliesPage() {
   async function markAllRead() {
     setError("");
     try {
-      await api.post("/api/anomalies/read-all", {});
+      await api.post("/api/anomaly-notifications/read-all", {});
       await Promise.all([fetchUnread(), fetchAnomalies()]);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to mark all read");
@@ -94,7 +94,7 @@ export default function AnomaliesPage() {
 
   async function markRead(id: string) {
     try {
-      await api.post(`/api/anomalies/${id}/read`, {});
+      await api.post(`/api/anomaly-notifications/${id}/read`, {});
       await Promise.all([fetchUnread(), fetchAnomalies()]);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to mark read");
@@ -174,7 +174,7 @@ export default function AnomaliesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {items.length === 0 && (
+                {!error && items.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={8} className="text-center text-muted-foreground">
                       No anomalies found.

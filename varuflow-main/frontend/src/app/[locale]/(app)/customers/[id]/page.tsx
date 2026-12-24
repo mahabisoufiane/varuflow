@@ -1,11 +1,13 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import { useMoneyUnit } from "@/components/app/RoleContext";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { toast } from "sonner";
+import { formatDay, intlLocale } from "@/lib/intl-format";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft, Building2, Mail, Phone, MessageCircle, MapPin,
@@ -73,19 +75,22 @@ function Avatar({ name, size = "lg" }: { name: string; size?: "lg" | "sm" }) {
 }
 
 const EDIT_FIELDS = [
-  { id: "company_name",        label: "Company name",         span: true,  type: "text",   required: true },
-  { id: "org_number",          label: "Org number",           span: false, type: "text",   required: false },
-  { id: "vat_number",          label: "VAT number",           span: false, type: "text",   required: false },
-  { id: "email",               label: "Email",                span: false, type: "email",  required: false },
-  { id: "phone",               label: "Phone",                span: false, type: "tel",    required: false },
-  { id: "address",             label: "Address",              span: true,  type: "text",   required: false },
-  { id: "payment_terms_days",  label: "Payment terms (days)", span: false, type: "number", required: false },
+  { id: "company_name",        span: true,  type: "text",   required: true },
+  { id: "org_number",          span: false, type: "text",   required: false },
+  { id: "vat_number",          span: false, type: "text",   required: false },
+  { id: "email",               span: false, type: "email",  required: false },
+  { id: "phone",               span: false, type: "tel",    required: false },
+  { id: "address",             span: true,  type: "text",   required: false },
+  { id: "payment_terms_days",  span: false, type: "number", required: false },
 ] as const;
 
 export default function CustomerDetailPage() {
   const params   = useParams<{ id: string }>();
   const router   = useRouter();
   const locale   = useLocale();
+  const tag      = intlLocale(locale);
+  const t        = useTranslations();
+  const unit     = useMoneyUnit();
 
   const [customer, setCustomer]   = useState<Customer | null>(null);
   const [invoices, setInvoices]   = useState<Invoice[]>([]);
@@ -145,7 +150,7 @@ export default function CustomerDetailPage() {
         address:            form.address || null,
         payment_terms_days: Number(form.payment_terms_days) || 30,
       });
-      toast.success("Customer updated");
+      toast.success(t("app.customers.updated"));
       setEditOpen(false);
       await load();
     } catch (e: unknown) {
@@ -159,8 +164,9 @@ export default function CustomerDetailPage() {
     if (!customer) return;
     setDeactivating(true);
     try {
-      await api.delete(`/api/invoicing/customers/${params.id}`);
-      toast.success(customer.is_active ? "Customer deactivated" : "Customer updated");
+      if (customer.is_active) await api.delete(`/api/invoicing/customers/${params.id}`);
+      else await api.put(`/api/invoicing/customers/${params.id}`, { is_active: true });
+      toast.success(customer.is_active ? t("app.customers.deactivated") : t("app.customers.updated"));
       await load();
     } catch (e: unknown) {
       toast.error((e as Error).message);
@@ -183,13 +189,13 @@ export default function CustomerDetailPage() {
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
         <p className="text-sm vf-text-m">
-          {error ?? "Customer not found."}
+          {error ?? t("app.customers.notFound")}
         </p>
         <Link
           href={"/customers" as Parameters<typeof Link>[0]["href"]}
           className="vf-btn text-xs"
         >
-          Back to customers
+          {t("app.customers.backToList")}
         </Link>
       </div>
     );
@@ -208,7 +214,7 @@ export default function CustomerDetailPage() {
         className="inline-flex items-center gap-1.5 text-xs vf-text-m hover:vf-text-2 transition-colors"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        All customers
+        {t("console.tree.customersAll")}
       </Link>
 
       {/* ── Header card ────────────────────────────────────────────────── */}
@@ -225,7 +231,7 @@ export default function CustomerDetailPage() {
                   customer.is_active ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-500"
                 )}
               >
-                {customer.is_active ? "Active" : "Inactive"}
+                {customer.is_active ? t("app.customers.active") : t("app.customers.inactive")}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -235,21 +241,21 @@ export default function CustomerDetailPage() {
                 className="vf-btn-ghost h-8 px-3 text-xs flex items-center gap-1.5"
               >
                 {customer.is_active
-                  ? <><ToggleRight className="h-4 w-4 text-emerald-500" />Deactivate</>
-                  : <><ToggleLeft className="h-4 w-4" />Activate</>
+                  ? <><ToggleRight className="h-4 w-4 text-emerald-500" />{t("app.customers.deactivate")}</>
+                  : <><ToggleLeft className="h-4 w-4" />{t("app.customers.activate")}</>
                 }
               </button>
               <button
                 onClick={openEdit}
                 className="vf-btn-secondary h-8 px-3 text-xs flex items-center gap-1.5"
               >
-                <Edit2 className="h-3.5 w-3.5" />Edit
+                <Edit2 className="h-3.5 w-3.5" />{t("common.edit")}
               </button>
               <Link
                 href={`/invoices/new?customer=${customer.id}` as Parameters<typeof Link>[0]["href"]}
                 className="vf-btn h-8 px-3 text-xs flex items-center gap-1.5"
               >
-                <Plus className="h-3.5 w-3.5" />New invoice
+                <Plus className="h-3.5 w-3.5" />{t("console.create.newInvoice")}
               </Link>
             </div>
           </div>
@@ -268,7 +274,7 @@ export default function CustomerDetailPage() {
             )}
             {customer.org_number && (
               <div className="flex items-center gap-2 text-xs vf-text-m">
-                <Building2 className="h-3.5 w-3.5 shrink-0" />Org {customer.org_number}
+                <Building2 className="h-3.5 w-3.5 shrink-0" />{t("app.customers.orgValue", { number: customer.org_number })}
               </div>
             )}
             {customer.vat_number && (
@@ -282,11 +288,11 @@ export default function CustomerDetailPage() {
               </div>
             )}
             <div className="flex items-center gap-2 text-xs vf-text-m">
-              <Clock className="h-3.5 w-3.5 shrink-0" />Net {customer.payment_terms_days} days
+              <Clock className="h-3.5 w-3.5 shrink-0" />{t("app.customers.netDays", { days: customer.payment_terms_days })}
             </div>
             <div className="flex items-center gap-2 text-xs vf-text-m">
               <Hash className="h-3.5 w-3.5 shrink-0" />
-              Since {new Date(customer.created_at).toLocaleDateString("sv-SE")}
+              {t("app.customers.since", { date: formatDay(customer.created_at, tag) })}
             </div>
           </div>
         </div>
@@ -295,9 +301,9 @@ export default function CustomerDetailPage() {
       {/* ── Stats ──────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { label: "Total invoices",  value: invoices.length },
-          { label: "Paid invoices",   value: invoices.filter(i => i.status === "PAID").length },
-          { label: "Total revenue",   value: `${totalRevenue.toLocaleString("sv-SE")} kr` },
+          { label: t("app.customers.totalInvoices"), value: invoices.length },
+          { label: t("app.customers.paidInvoices"), value: invoices.filter(i => i.status === "PAID").length },
+          { label: t("app.customers.totalRevenue"), value: `${totalRevenue.toLocaleString(tag)} ${unit()}` },
         ].map(({ label, value }) => (
           <div key={label} className="vf-section rounded-xl p-4">
             <p className="text-xs vf-text-m">{label}</p>
@@ -310,19 +316,19 @@ export default function CustomerDetailPage() {
       <div className="vf-section rounded-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--vf-border)]">
           <h2 className="text-sm font-semibold vf-text-1 flex items-center gap-2">
-            <FileText className="h-4 w-4" />Invoice history
+            <FileText className="h-4 w-4" />{t("app.customers.invoiceHistory")}
           </h2>
           <Link
             href={`/invoices/new?customer=${customer.id}` as Parameters<typeof Link>[0]["href"]}
             className="text-xs vf-text-m hover:text-indigo-500 transition-colors flex items-center gap-1"
           >
-            <Plus className="h-3 w-3" />New invoice
+            <Plus className="h-3 w-3" />{t("console.create.newInvoice")}
           </Link>
         </div>
 
         {invoices.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm vf-text-m">No invoices yet for this customer.</p>
+            <p className="text-sm vf-text-m">{t("app.customers.noInvoices")}</p>
           </div>
         ) : (
           <div className="vf-divide">
@@ -334,13 +340,13 @@ export default function CustomerDetailPage() {
               >
                 <div className="flex items-center gap-3">
                   <span className={styles[STATUS_MODULE[inv.status] ?? "statusDraft"]}>
-                    {inv.status}
+                    {STATUS_MODULE[inv.status] ? t(`app.invoiceStatus.${inv.status}`) : inv.status}
                   </span>
                   <span className="text-sm font-medium vf-text-1">{inv.invoice_number}</span>
-                  <span className="text-xs vf-text-m">{inv.issue_date}</span>
+                  <span className="text-xs vf-text-m">{formatDay(inv.issue_date, tag)}</span>
                 </div>
                 <span className="text-sm font-semibold vf-text-1">
-                  {parseFloat(inv.total_sek).toLocaleString("sv-SE")} kr
+                  {parseFloat(inv.total_sek).toLocaleString(tag)} {unit()}
                 </span>
               </Link>
             ))}
@@ -355,16 +361,16 @@ export default function CustomerDetailPage() {
         >
           <DialogHeader>
             <DialogTitle className="vf-text-1 text-base font-semibold">
-              Edit {customer.company_name}
+              {t("app.customers.editTitle", { name: customer.company_name })}
             </DialogTitle>
           </DialogHeader>
 
           <form onSubmit={handleSave} className="space-y-4 pt-1">
             <div className="grid grid-cols-2 gap-3">
-              {EDIT_FIELDS.map(({ id, label, span, type, required }) => (
+              {EDIT_FIELDS.map(({ id, span, type, required }) => (
                 <div key={id} className={cn("space-y-1.5", span ? "col-span-2" : "")}>
                   <label htmlFor={`edit-${id}`} className="text-xs font-medium vf-text-2">
-                    {label}
+                    {t(`app.customers.field.${id}`)}
                   </label>
                   <input
                     id={`edit-${id}`}
@@ -386,10 +392,10 @@ export default function CustomerDetailPage() {
 
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setEditOpen(false)} className="vf-btn-ghost text-sm h-9 px-4">
-                Cancel
+                {t("common.cancel")}
               </button>
               <button type="submit" disabled={saving} className="vf-btn text-sm h-9 px-4">
-                {saving ? "Saving…" : "Save changes"}
+                {saving ? t("app.common.saving") : t("app.common.saveChanges")}
               </button>
             </div>
           </form>

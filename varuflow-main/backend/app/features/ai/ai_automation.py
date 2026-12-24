@@ -21,6 +21,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
 from app.features.invoicing.models import Invoice, Customer, Payment
+from app.services.invoice_balance import amount_due, settled_by_invoice
 from app.features.integrations.bank_feed_models import BankTransaction, BankAccount
 from app.features.purchases.payable_invoice import PayableInvoice
 from app.features.inventory.workflow_rules import WorkflowRule
@@ -79,13 +80,8 @@ async def cashflow_forecast(request: Request, ctx: tuple = Depends(get_current_m
         )
         open_invoices = inv_r.scalars().all()
 
-        # Payments already made against open invoices
-        pay_r = await db.execute(
-            select(Payment.invoice_id, func.sum(Payment.amount).label("paid")).where(
-                Payment.invoice_id.in_([i.id for i in open_invoices])
-            ).group_by(Payment.invoice_id)
-        ) if open_invoices else None
-        paid_map = {row.invoice_id: float(row.paid) for row in (pay_r.all() if pay_r else [])}
+        # What payments and credit notes already settled
+        settled = await settled_by_invoice(db, [i.id for i in open_invoices])
 
         # Outstanding payables
         pay_inv_r = await db.execute(
@@ -121,7 +117,7 @@ async def cashflow_forecast(request: Request, ctx: tuple = Depends(get_current_m
             payables_detail = []
 
             for inv in open_invoices:
-                remaining = float(inv.total_sek) - paid_map.get(inv.id, 0)
+                remaining = float(amount_due(inv, *settled[inv.id]))
                 if remaining <= 0:
                     continue
                 # Overdue invoices (past due) only counted in first bucket
@@ -206,15 +202,8 @@ async def bank_match_suggestions(request: Request, ctx: tuple = Depends(get_curr
         )
         invoices = inv_r.all()
 
-        # Payments already received
-        paid_map = {}
-        if invoices:
-            pay_r = await db.execute(
-                select(Payment.invoice_id, func.sum(Payment.amount).label("paid")).where(
-                    Payment.invoice_id.in_([row[0].id for row in invoices])
-                ).group_by(Payment.invoice_id)
-            )
-            paid_map = {row.invoice_id: float(row.paid) for row in pay_r.all()}
+        # What payments and credit notes already settled
+        settled = await settled_by_invoice(db, [row[0].id for row in invoices])
 
         results = []
         for tx in transactions:
@@ -224,7 +213,7 @@ async def bank_match_suggestions(request: Request, ctx: tuple = Depends(get_curr
 
             scored = []
             for inv, cust_name in invoices:
-                remaining = float(inv.total_sek) - paid_map.get(inv.id, 0)
+                remaining = float(amount_due(inv, *settled[inv.id]))
                 if remaining <= 0:
                     continue
 

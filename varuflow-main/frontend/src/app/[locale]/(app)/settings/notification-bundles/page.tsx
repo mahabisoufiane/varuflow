@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,8 +9,8 @@ import { useLocale } from "next-intl";
 import { toast } from "sonner";
 import { Bell, Plus, Pencil, Trash2, CheckCircle2, XCircle, Clock } from "lucide-react";
 
-type DeliveryChannel = "email" | "sms" | "in_app" | "webhook";
-type Schedule = "realtime" | "hourly" | "daily" | "weekly";
+type DeliveryChannel = "email" | "sms" | "in_app" | "push";
+type Schedule = "immediate" | "hourly" | "daily" | "weekly";
 
 const ALL_EVENT_TYPES = [
   "invoice.created", "invoice.paid", "invoice.overdue", "invoice.cancelled",
@@ -21,11 +22,11 @@ const CHANNEL_OPTIONS: { value: DeliveryChannel; label: string }[] = [
   { value: "email",    label: "Email"    },
   { value: "sms",      label: "SMS"      },
   { value: "in_app",   label: "In-App"   },
-  { value: "webhook",  label: "Webhook"  },
+  { value: "push",     label: "Push"     },
 ];
 
 const SCHEDULE_OPTIONS: { value: Schedule; label: string }[] = [
-  { value: "realtime", label: "Real-time" },
+  { value: "immediate", label: "Real-time" },
   { value: "hourly",   label: "Hourly digest" },
   { value: "daily",    label: "Daily digest"  },
   { value: "weekly",   label: "Weekly digest" },
@@ -46,28 +47,29 @@ const emptyForm = (): Omit<NotificationBundle, "id" | "created_at"> => ({
   bundle_name: "",
   event_types: [],
   delivery_channel: "email",
-  schedule: "realtime",
+  schedule: "immediate",
   digest_time: null,
   is_active: true,
 });
 
 export default function NotificationBundlesPage() {
-  const t      = useTranslations();
+  const t      = useTranslations("notificationBundles");
   const router = useRouter();
   const locale = useLocale();
 
   const [bundles, setBundles]     = useState<NotificationBundle[]>([]);
   const [loading, setLoading]     = useState(true);
+  const [failed, setFailed]       = useState(false);
   const [showForm, setShowForm]   = useState(false);
   const [editing, setEditing]     = useState<string | null>(null);
   const [form, setForm]           = useState(emptyForm());
 
   useEffect(() => {
-    api.get<NotificationBundle[]>("/api/notification-bundles")
-      .then(setBundles)
+    api.get<{ items: NotificationBundle[] }>("/api/notification-bundles")
+      .then((d) => setBundles(d.items))
       .catch((e: Error) => {
-        if (e.message.includes("session")) router.push(`/${locale}/auth/login`);
-        else toast.error(e.message);
+        if ((e as { status?: number }).status === 401) router.push(`/${locale}/auth/login`);
+        else setFailed(true);
       })
       .finally(() => setLoading(false));
   }, [locale, router]);
@@ -95,7 +97,7 @@ export default function NotificationBundlesPage() {
     e.preventDefault();
     try {
       if (editing) {
-        const updated = await api.put<NotificationBundle>(`/api/notification-bundles/${editing}`, form);
+        const updated = await api.patch<NotificationBundle>(`/api/notification-bundles/${editing}`, form);
         setBundles(prev => prev.map(b => b.id === editing ? updated : b));
         toast.success(t("bundleUpdated"));
       } else {
@@ -138,8 +140,8 @@ export default function NotificationBundlesPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight vf-text-1">{t("notificationBundles")}</h1>
-          <p className="text-xs vf-text-m mt-0.5">{t("notificationBundlesDesc")}</p>
+          <h1 className="text-xl font-bold tracking-tight vf-text-1">{t("title")}</h1>
+          <p className="text-xs vf-text-m mt-0.5">{t("description")}</p>
         </div>
         <button onClick={() => { setEditing(null); setForm(emptyForm()); setShowForm(v => !v); }}
           className="vf-btn text-xs">
@@ -223,6 +225,8 @@ export default function NotificationBundlesPage() {
           <div className="space-y-3 p-5">
             {[1, 2, 3].map(i => <div key={i} className="h-14 skeleton rounded-xl" />)}
           </div>
+        ) : failed ? (
+          <LoadError />
         ) : bundles.length === 0 ? (
           <div className="py-14 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl"

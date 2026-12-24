@@ -42,16 +42,16 @@ const TABS: Tab[] = [
   { id: "more",      icon: MoreHorizontal,  labelKey: "dashboard.nav_more" },
 ];
 
-interface MoreItem { href: string; icon: LucideIcon; label: string; }
+interface MoreItem { href: string; icon: LucideIcon; labelKey?: string; label?: string; }
 
 const MORE_ITEMS: MoreItem[] = [
-  { href: "/analytics", icon: BarChart3,    label: "Analytics" },
-  { href: "/customers", icon: Users,        label: "Customers" },
+  { href: "/analytics", icon: BarChart3,    labelKey: "nav.analytics" },
+  { href: "/customers", icon: Users,        labelKey: "nav.customers" },
   { href: "/ai",        icon: Bot,          label: "AI"        },
-  { href: "/settings",  icon: Settings,     label: "Settings"  },
-  { href: "/recurring", icon: RefreshCw,    label: "Recurring" },
+  { href: "/settings",  icon: Settings,     labelKey: "nav.settings"  },
+  { href: "/recurring", icon: RefreshCw,    labelKey: "nav.recurring" },
   { href: "/settings/gdpr",  icon: ShieldCheck, label: "GDPR"  },
-  { href: "/settings/audit", icon: FileSearch, label: "Audit"  },
+  { href: "/settings/audit", icon: FileSearch, labelKey: "audit.title" },
 ];
 
 function getActive(pathname: string): TabId {
@@ -164,7 +164,7 @@ export default function MobileBottomNav() {
                       <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 text-gray-700 dark:bg-white/10 dark:text-gray-200">
                         <Icon className="h-5 w-5" />
                       </span>
-                      <span className="text-sm font-medium">{m.label}</span>
+                      <span className="text-sm font-medium">{m.labelKey ? t(m.labelKey as Parameters<typeof t>[0]) : m.label}</span>
                     </button>
                   </li>
                 );

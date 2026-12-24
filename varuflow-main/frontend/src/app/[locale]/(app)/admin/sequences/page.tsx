@@ -384,24 +384,10 @@ export default function AdminSequencesPage() {
                       <LocaleBadge locale={seq.locale} />
                     </td>
                     <td className="px-4 py-3">
-                      <EnabledToggle
-                        seqId={seq.id}
-                        enabled={seq.enabled}
-                        adminKey={adminKey}
-                        apiBase={apiBase}
-                        onToggle={(enabled) => {
-                          setSummary((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  sequences: prev.sequences.map((s) =>
-                                    s.id === seq.id ? { ...s, enabled } : s
-                                  ),
-                                }
-                              : prev
-                          );
-                        }}
-                      />
+                      {/* Read-only: the API has no call to turn a sequence on or off. */}
+                      <span className={seq.enabled ? "text-xs text-green-400" : "text-xs text-slate-500"}>
+                        {seq.enabled ? "On" : "Off"}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-slate-300 font-mono text-xs">
                       {seq.steps_count}
@@ -601,65 +587,5 @@ export default function AdminSequencesPage() {
         )}
       </div>
     </div>
-  );
-}
-
-// ── Enabled toggle (isolated to avoid re-rendering the whole table) ─────────────
-
-function EnabledToggle({
-  seqId,
-  enabled,
-  adminKey,
-  apiBase,
-  onToggle,
-}: {
-  seqId: string;
-  enabled: boolean;
-  adminKey: string;
-  apiBase: string;
-  onToggle: (enabled: boolean) => void;
-}) {
-  const [pending, setPending] = useState(false);
-
-  async function handleClick(e: React.MouseEvent) {
-    e.stopPropagation();
-    setPending(true);
-    try {
-      const res = await fetch(
-        `${apiBase}/api/admin/trial/sequences/${seqId}`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Admin-Key": adminKey,
-          },
-          body: JSON.stringify({ enabled: !enabled }),
-        }
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      onToggle(!enabled);
-      toast.success(`Sequence ${!enabled ? "enabled" : "disabled"}.`);
-    } catch {
-      toast.error("Failed to update sequence.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <button
-      onClick={handleClick}
-      disabled={pending}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none disabled:opacity-50 ${
-        enabled ? "bg-indigo-600" : "bg-slate-700"
-      }`}
-      aria-label={enabled ? "Disable sequence" : "Enable sequence"}
-    >
-      <span
-        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-          enabled ? "translate-x-4" : "translate-x-1"
-        }`}
-      />
-    </button>
   );
 }

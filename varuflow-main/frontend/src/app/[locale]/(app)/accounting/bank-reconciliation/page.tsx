@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import styles from "./page.module.scss";
 import { isPlanGateError, PlanGateBlock } from "@/components/ui/PlanGate";
 
@@ -145,10 +146,10 @@ function MatchModal({
     if (!q.trim() && !tx) return;
     setLoading(true);
     try {
-      const data = await api.get<{ invoices: InvoiceSuggestion[] }>(
-        `/api/invoicing/invoices?status=SENT&status=OVERDUE&search=${encodeURIComponent(q)}&limit=20`
-      );
-      setResults(data.invoices ?? []);
+      const [sent, late] = await Promise.all(["SENT", "OVERDUE"].map((s) =>
+        api.get<InvoiceSuggestion[]>(`/api/invoicing/invoices?status=${s}&limit=500`)));
+      const words = q.trim().toLowerCase();
+      setResults([...late, ...sent].filter((i) => JSON.stringify(i).toLowerCase().includes(words)).slice(0, 20));
     } catch {
       setResults([]);
     } finally {
@@ -350,6 +351,7 @@ export default function BankReconciliationPage() {
   const [summary, setSummary] = useState<RecSummary | null>(null);
   const [txs, setTxs] = useState<Tx[]>([]);
   const [tab, setTab] = useState<Tab>("UNMATCHED");
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [autoMatchLoading, setAutoMatchLoading] = useState(false);
   const [matchTx, setMatchTx] = useState<Tx | null>(null);
@@ -373,12 +375,13 @@ export default function BankReconciliationPage() {
           setPlanBlocked({ module: (err as any).module ?? "finance", currentPlan: (err as any).currentPlan ?? "FREE" });
           return;
         }
-        toast.error("Failed to load bank accounts");
+        setFailed(true);
       });
   }, []);
 
   const loadData = useCallback(async (id: string) => {
     setLoading(true);
+    setFailed(false);
     try {
       const [sum, txList] = await Promise.all([
         api.get<RecSummary>(`/api/accounting/bank-accounts/${id}/reconciliation`),
@@ -387,7 +390,7 @@ export default function BankReconciliationPage() {
       setSummary(sum);
       setTxs(txList);
     } catch {
-      toast.error("Failed to load transactions");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -552,7 +555,8 @@ export default function BankReconciliationPage() {
             {[1, 2, 3].map((i) => <div key={i} className="h-12 rounded bg-gray-100 animate-pulse" />)}
           </div>
         )}
-        {!loading && filteredTxs.length === 0 && (
+        {!loading && failed && <LoadError onRetry={selectedId ? () => loadData(selectedId) : undefined} />}
+        {!loading && !failed && filteredTxs.length === 0 && (
           <p className="text-sm text-gray-400 text-center py-12">
             {tab === "UNMATCHED" ? "No unmatched transactions — all clear!" :
              tab === "MATCHED" ? "No matched transactions yet." :

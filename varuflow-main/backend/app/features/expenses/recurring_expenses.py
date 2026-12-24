@@ -236,7 +236,7 @@ async def create_template(
 
     row = RecurringExpenseTemplate(
         org_id=member.org_id,
-        created_by_user_id=uuid.UUID(user["user_id"]),
+        created_by_user_id=uuid.UUID(str(user["user_id"])),
         title=title,
         category_id=body.category_id,
         supplier_id=body.supplier_id,
@@ -412,7 +412,7 @@ async def generate_expense(
 
     expense = Expense(
         org_id=member.org_id,
-        created_by=uuid.UUID(user["user_id"]),
+        created_by=uuid.UUID(str(user["user_id"])),
         category_id=row.category_id,
         supplier_id=row.supplier_id,
         amount=row.amount,

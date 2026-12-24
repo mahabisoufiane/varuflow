@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { api } from "@/lib/api-client";
+import { timeAgoParts } from "@/lib/intl-format";
 import { cn } from "@/lib/utils";
 import { useTaskDrawer, type ConsoleTask, type TaskStatus } from "@/components/console/TaskDrawerContext";
 
@@ -44,16 +45,13 @@ const STATUS_META: Record<TaskStatus, { icon: LucideIcon; className: string; spi
   failed: { icon: XCircle, className: "text-red-500" },
 };
 
-function timeAgo(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return `${Math.floor(s)}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86_400)}d`;
-}
-
 export default function TaskDrawer() {
   const t = useTranslations("console");
+  const tAll = useTranslations();
+  const timeAgo = (iso: string) => {
+    const { key, n } = timeAgoParts(iso);
+    return tAll(key, { n });
+  };
   const { tasks: localTasks, isOpen, toggle, clearFinished } = useTaskDrawer();
   const [remote, setRemote] = useState<ConsoleTask[]>([]);
 

@@ -198,7 +198,7 @@ async def accept_price_suggestion(
             record.accepted_price = record.suggested_price
         if body.apply_to_product and record.product_id:
             await db.execute(
-                text("UPDATE products SET price = :price WHERE id = :pid AND org_id = :org_id"),
+                text("UPDATE products SET sell_price = :price WHERE id = :pid AND org_id = :org_id"),
                 {"price": float(record.accepted_price), "pid": str(record.product_id), "org_id": str(org_id)},
             )
         await db.commit()

@@ -183,7 +183,7 @@ async def create_note(
     row = PurchaseOrderNote(
         org_id=member.org_id,
         purchase_order_id=body.purchase_order_id,
-        author_user_id=uuid.UUID(user["user_id"]),
+        author_user_id=uuid.UUID(str(user["user_id"])),
         body=text,
         is_pinned=bool(body.is_pinned),
     )

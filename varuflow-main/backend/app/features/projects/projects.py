@@ -498,7 +498,7 @@ async def approve_time_entry(entry_id: str, request: Request, ctx: tuple = Depen
         if e.approval_status != "pending":
             raise HTTPException(status_code=409, detail="Already reviewed")
         e.approval_status = "approved"
-        e.approved_by = uuid.UUID(user["user_id"]) if "user_id" in user else None
+        e.approved_by = uuid.UUID(str(user["user_id"])) if "user_id" in user else None
         e.approved_at = datetime.now(timezone.utc)
         await db.commit()
         return {"status": "approved"}
@@ -525,7 +525,7 @@ async def reject_time_entry(entry_id: str, request: Request, ctx: tuple = Depend
         if e.approval_status != "pending":
             raise HTTPException(status_code=409, detail="Already reviewed")
         e.approval_status = "rejected"
-        e.approved_by = uuid.UUID(user["user_id"]) if "user_id" in user else None
+        e.approved_by = uuid.UUID(str(user["user_id"])) if "user_id" in user else None
         e.approved_at = datetime.now(timezone.utc)
         await db.commit()
         return {"status": "rejected"}

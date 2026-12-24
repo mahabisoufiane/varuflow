@@ -90,13 +90,14 @@ async def compute_personas(
         rows = await db.execute(
             text(
                 "SELECT c.id, c.company_name, "
-                "COALESCE(SUM(i.total_amount), 0) AS total_spend, "
+                "COALESCE(SUM(i.total_sek * i.exchange_rate), 0) AS total_spend, "
                 "COUNT(i.id) AS invoice_count, "
                 "MAX(i.created_at) AS last_order "
                 "FROM customers c "
-                "LEFT JOIN invoices i ON i.customer_id = c.id AND i.deleted_at IS NULL "
+                "LEFT JOIN invoices i ON i.customer_id = c.id AND i.deleted_at IS NULL AND i.status != 'DRAFT' "
                 "WHERE c.org_id = :org_id AND c.deleted_at IS NULL "
                 "GROUP BY c.id, c.company_name "
+                "ORDER BY total_spend DESC "
                 "LIMIT 200"
             ),
             {"org_id": str(org_id)},

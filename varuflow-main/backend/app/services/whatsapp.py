@@ -89,20 +89,20 @@ def normalise_e164(raw: str | None, *, default_country_code: str = "46") -> str 
 _WHATSAPP_TEMPLATES: dict[int, str] = {
     1: (
         "Hej {customer_name}, en vänlig påminnelse om faktura "
-        "{invoice_number} på {amount} SEK som förfallit. "
+        "{invoice_number} på {amount} som förfallit. "
         "Tack! – {org_name}"
     ),
     2: (
-        "Hej {customer_name}, faktura {invoice_number} på {amount} SEK "
+        "Hej {customer_name}, faktura {invoice_number} på {amount} "
         "är {days_overdue} dagar försenad. Vänligen betala snarast. – {org_name}"
     ),
     3: (
         "Hej {customer_name}, detta är en sista påminnelse på faktura "
-        "{invoice_number} ({amount} SEK, {days_overdue} dagar försenad) "
+        "{invoice_number} ({amount}, {days_overdue} dagar försenad) "
         "innan ärendet skickas vidare. – {org_name}"
     ),
     4: (
-        "Hej {customer_name}, faktura {invoice_number} ({amount} SEK) är "
+        "Hej {customer_name}, faktura {invoice_number} ({amount}) är "
         "nu {days_overdue} dagar försenad och kommer lämnas över till inkasso. "
         "– {org_name}"
     ),
@@ -122,6 +122,7 @@ def render_whatsapp_body(
     amount_sek: str,
     days_overdue: int,
     org_name: str,
+    currency: str = "SEK",
 ) -> str | None:
     """Render the WhatsApp/SMS body for the given stage, or None if the
     stage is outside the 1-4 ladder."""
@@ -131,7 +132,7 @@ def render_whatsapp_body(
     return tpl.format(
         customer_name=customer_name,
         invoice_number=invoice_number,
-        amount=amount_sek,
+        amount=f"{amount_sek} {currency}",
         days_overdue=days_overdue,
         org_name=org_name,
     )

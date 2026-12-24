@@ -51,11 +51,11 @@ export const INDUSTRIES: IndustryCopy[] = [
     slug: "livsmedel",
     headline: "Livsmedelsgrossister — håll koll på bäst-före och batcher",
     subheadline:
-      "Hantera kylvaror, batchnummer och korta hållbarhetstider. Varuflow är byggt för svenska livsmedelsbranschen med 12 % moms som standard.",
+      "Hantera kylvaror, batchnummer och korta hållbarhetstider. Varuflow är byggt för svenska livsmedelsbranschen med rätt moms: 6 % till och med den 31 december 2027.",
     features: [
       "Batch-spårning och bäst-före-datum per artikel",
       "Lageralert innan varor utgår",
-      "12 % moms förinställd på alla livsmedelsartiklar",
+      "Välj 6 % moms för livsmedel och 12 % för servering",
       "Snabb orderinläsning via streckkod",
       "Exportera till Fortnox för bokföring",
     ],

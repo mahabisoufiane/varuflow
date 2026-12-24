@@ -106,7 +106,7 @@ export default function BalanceSheetPage() {
   function apply() { setAsOf(inputDate); }
 
   function exportPdf() {
-    window.open(api.downloadUrl(`/api/reports/balance-sheet/pdf?as_of=${asOf}`), "_blank");
+    api.downloadBlob(`/api/reports/balance-sheet/pdf?as_of=${asOf}`, `balance-sheet-${asOf}.pdf`).catch(() => {});
   }
 
   const totalAssets = data ? numOf(data.total_assets) : 0;

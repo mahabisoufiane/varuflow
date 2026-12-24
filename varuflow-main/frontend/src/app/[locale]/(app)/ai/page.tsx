@@ -8,6 +8,7 @@ import {
   Lightbulb, RefreshCw, X, Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 
 interface ActionCard {
   id: string;
@@ -98,6 +99,7 @@ function ModuleStatsBar({ cards, activeModule, onSelect }: {
 export default function AiAdvisorPage() {
   const [data, setData] = useState<CardsResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [executing, setExecuting] = useState<string | null>(null);
   const [activeModule, setActiveModule] = useState<number | null>(null);
@@ -106,8 +108,8 @@ export default function AiAdvisorPage() {
   const load = useCallback(() => {
     setLoading(true);
     api.get<CardsResponse>("/api/ai/cards")
-      .then(setData)
-      .catch(() => toast.error("Failed to load AI insights"))
+      .then((d) => { setData(d); setFailed(false); })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -219,6 +221,8 @@ export default function AiAdvisorPage() {
             <div key={i} className="h-28 animate-pulse rounded-xl bg-gray-100" />
           ))}
         </div>
+      ) : failed ? (
+        <LoadError onRetry={load} />
       ) : visibleCards.length === 0 ? (
         <div className={styles.emptyState}>
           <Bot className="mx-auto h-10 w-10 text-gray-300 mb-3" />

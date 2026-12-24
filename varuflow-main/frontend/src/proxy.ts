@@ -196,7 +196,7 @@ export async function proxy(request: NextRequest) {
   // away from /auth/*, a recovery-link user would be bounced to /dashboard
   // and could never actually set a new password. Exempt these sub-paths.
   const isAuthPassthrough =
-    isAuth && (secondSegment === "reset-password" || secondSegment === "callback");
+    isAuth && ["reset-password", "callback", "accept-invite"].includes(secondSegment);
 
   // Unauthenticated user trying to reach a protected page → login
   if (isProtected && !user) {

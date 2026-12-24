@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_member
 from app.config import settings
 from app.middleware.plan_check import require_module
 
@@ -56,6 +56,9 @@ async def _upload_to_supabase(
     supabase_url = settings.SUPABASE_URL.rstrip("/")
     service_key = settings.SUPABASE_SERVICE_KEY
 
+    if not supabase_url or not service_key:
+        raise HTTPException(status_code=503, detail="File storage is not set up")
+
     upload_url = f"{supabase_url}/storage/v1/object/{SUPABASE_BUCKET}/{path}"
     headers = {
         "Authorization": f"Bearer {service_key}",
@@ -79,7 +82,7 @@ async def _upload_to_supabase(
 @router.post("")
 async def upload_file(
     file: UploadFile = File(...),
-    user=Depends(get_current_user),
+    member=Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -114,7 +117,7 @@ async def upload_file(
             )
 
         # --- Build storage path ---
-        org_id = user["org_id"]
+        org_id = member["org_id"]
         now = datetime.now(timezone.utc)
         ext = ""
         if file.filename and "." in file.filename:
@@ -127,7 +130,7 @@ async def upload_file(
 
         log.info(
             "File uploaded | org_id=%s user_id=%s size=%d mime=%s path=%s",
-            org_id, user["user_id"], size, mime_type, path,
+            org_id, member["user_id"], size, mime_type, path,
         )
         return {"url": public_url, "mime_type": mime_type, "size": size}
 

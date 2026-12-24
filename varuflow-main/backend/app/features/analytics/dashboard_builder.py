@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
+from app.services.local_time import local_today
+from app.services.sales_figures import collected, low_stock_count, still_to_receive
 from app.middleware.plan_check import require_module
 from .dashboard_builder_models import DashboardLayout, ScheduledDashboard
 from app.features.inventory.models import Product, StockLevel
@@ -46,35 +48,23 @@ async def _widget_data(widget_type: str, org_id: uuid.UUID, date_range: str, db:
     start, end = _period_bounds(date_range)
 
     if widget_type == "revenue":
-        result = await db.execute(
-            select(func.coalesce(func.sum(Invoice.total_amount), 0))
-            .where(Invoice.org_id == org_id, Invoice.status == "paid",
-                   Invoice.created_at >= start, Invoice.created_at <= end)
-        )
-        return {"value": float(result.scalar() or 0), "label": "Revenue"}
+        return {"value": float(await collected(db, org_id, start.date(), local_today())), "label": "Revenue"}
 
     if widget_type == "invoice_summary":
         result = await db.execute(
-            select(Invoice.status, func.count(Invoice.id), func.sum(Invoice.total_amount))
+            select(Invoice.status, func.count(Invoice.id), func.sum(Invoice.total_sek * Invoice.exchange_rate))
             .where(Invoice.org_id == org_id, Invoice.created_at >= start, Invoice.created_at <= end)
             .group_by(Invoice.status)
         )
         rows = result.all()
-        return {"items": [{"status": r[0], "count": r[1], "total": float(r[2] or 0)} for r in rows]}
+        return {"items": [{"status": r[0].value.lower(), "count": r[1], "total": float(r[2] or 0)} for r in rows]}
 
     if widget_type == "stock_level":
-        low_stock_result = await db.execute(
-            select(func.count(StockLevel.id))
-            .join(Product, Product.id == StockLevel.product_id)
-            .where(StockLevel.org_id == org_id,
-                   StockLevel.quantity <= Product.reorder_level,
-                   StockLevel.quantity > 0)
-        )
         out_result = await db.execute(
             select(func.count(StockLevel.id))
             .where(StockLevel.org_id == org_id, StockLevel.quantity == 0)
         )
-        return {"low_stock": int(low_stock_result.scalar() or 0), "out_of_stock": int(out_result.scalar() or 0)}
+        return {"low_stock": await low_stock_count(db, org_id), "out_of_stock": int(out_result.scalar() or 0)}
 
     if widget_type == "customer_count":
         result = await db.execute(
@@ -84,11 +74,7 @@ async def _widget_data(widget_type: str, org_id: uuid.UUID, date_range: str, db:
 
     if widget_type == "pipeline_value":
         # Open invoices (sent/overdue) = pipeline
-        result = await db.execute(
-            select(func.coalesce(func.sum(Invoice.total_amount), 0))
-            .where(Invoice.org_id == org_id, Invoice.status.in_(["sent", "overdue"]))
-        )
-        return {"value": float(result.scalar() or 0), "label": "Open Receivables"}
+        return {"value": float(sum(left for _, left in await still_to_receive(db, org_id))), "label": "Open Receivables"}
 
     return {"error": f"Unknown widget type: {widget_type}"}
 

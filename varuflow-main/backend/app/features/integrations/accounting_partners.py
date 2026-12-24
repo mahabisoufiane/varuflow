@@ -165,9 +165,9 @@ async def apply_as_partner(
         await log_action(
             db=db,
             action="partner.applied",
-            resource_type="accounting_firm_partner",
-            resource_id=str(partner.id),
-            metadata={"firm_name": body.firm_name, "country": body.country},
+            target_type="accounting_firm_partner",
+            target_id=str(partner.id),
+            extra={"firm_name": body.firm_name, "country": body.country},
         )
         await db.commit()
         await db.refresh(partner)
@@ -261,17 +261,17 @@ async def admin_approve_partner(
 
         partner.status = AccountingFirmPartner.STATUS_APPROVED
         partner.approved_at = datetime.now(timezone.utc)
-        partner.approved_by_user_id = uuid.UUID(member["user_id"])
+        partner.approved_by_user_id = uuid.UUID(str(member["user_id"]))
         partner.commission_rate_pct = body.commission_rate_pct
 
         await db.flush()
         await log_action(
             db=db,
             action="partner.approved",
-            resource_type="accounting_firm_partner",
-            resource_id=str(partner_id),
-            metadata={
-                "approved_by": member["user_id"],
+            target_type="accounting_firm_partner",
+            target_id=str(partner_id),
+            extra={
+                "approved_by": str(member["user_id"]),
                 "commission_rate_pct": body.commission_rate_pct,
             },
         )
@@ -307,9 +307,9 @@ async def admin_reject_partner(
         await log_action(
             db=db,
             action="partner.rejected",
-            resource_type="accounting_firm_partner",
-            resource_id=str(partner_id),
-            metadata={},
+            target_type="accounting_firm_partner",
+            target_id=str(partner_id),
+            extra={},
         )
         await db.commit()
         await db.refresh(partner)

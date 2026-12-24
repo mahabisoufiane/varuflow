@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Download, Loader2, TrendingDown, TrendingUp, Minus, AlertTriangle } from "lucide-react";
 
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 
 interface ForecastRow {
   product_id: string;
@@ -79,7 +80,8 @@ export default function ForecastingPage() {
   }, [load]);
 
   const exportCsv = () => {
-    window.open("/api/analytics/forecasting/export.csv", "_blank");
+    // downloadBlob shows its own error message
+    api.downloadBlob("/api/analytics/forecasting/export.csv", "forecast.csv").catch(() => undefined);
   };
 
   if (loading) {
@@ -101,7 +103,7 @@ export default function ForecastingPage() {
     );
   }
 
-  if (!report) return null;
+  if (!report) return <LoadError onRetry={load} />;
 
   const atRiskRows = report.rows.filter((r) => r.at_risk);
   const healthyRows = report.rows.filter((r) => !r.at_risk);

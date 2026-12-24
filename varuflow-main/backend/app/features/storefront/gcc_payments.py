@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -28,7 +27,6 @@ from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
 from .gcc_payments_models import GccPaymentSession
-from app.features.invoicing.models import Invoice, InvoiceStatus
 
 router = APIRouter(prefix="/api/mena/payments", tags=["mena_payments"], dependencies=[Depends(require_module("invoicing"))])
 log = logging.getLogger(__name__)
@@ -74,14 +72,12 @@ def _org(ctx: tuple) -> uuid.UUID:
     return member.org_id
 
 
-def _stub_checkout_url(provider: str, session_id: str) -> str:
-    base = {
-        "mada": "https://pay.saudipayments.com/checkout",
-        "knet": "https://gateway.knet.com.kw/PaymentHTTP.htm",
-        "benefit": "https://checkout.benefit.bh/payment",
-        "fawry": "https://www.fawrystaging.com/ECommercePlugin",
-    }
-    return f"{base.get(provider, 'https://example.com')}/{session_id}"
+def _not_available() -> HTTPException:
+    """No contract or signature check exists for these providers yet. Saying so beats a fake checkout."""
+    return HTTPException(
+        status_code=501,
+        detail={"code": "NOT_AVAILABLE", "message": "This payment method is not available yet."},
+    )
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -140,45 +136,8 @@ async def initiate_payment(
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
-    org_id = _org(ctx)
-    if body.provider not in PROVIDERS:
-        raise HTTPException(status_code=422, detail=f"Unknown provider: {body.provider}. Valid: {list(PROVIDERS)}")
-    try:
-        inv_id = uuid.UUID(body.invoice_id)
-        inv_row = await db.execute(
-            select(Invoice).where(Invoice.id == inv_id, Invoice.org_id == org_id)
-        )
-        invoice = inv_row.scalar_one_or_none()
-        if not invoice:
-            raise HTTPException(status_code=404, detail="Invoice not found")
-
-        stub_provider_session_id = f"stub-{body.provider}-{uuid.uuid4().hex[:12]}"
-        session = GccPaymentSession(
-            org_id=org_id,
-            invoice_id=inv_id,
-            provider=body.provider,
-            provider_session_id=stub_provider_session_id,
-            amount=invoice.total_sek or Decimal("0"),
-            currency=body.currency,
-            status="initiated",
-        )
-        db.add(session)
-        await db.commit()
-        await db.refresh(session)
-
-        return InitiateOut(
-            session_id=str(session.id),
-            checkout_url=_stub_checkout_url(body.provider, stub_provider_session_id),
-            provider=body.provider,
-            amount=str(session.amount),
-            currency=session.currency,
-            status="initiated",
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error("gcc_payments_initiate failed: %s", str(e), extra={"org_id": str(org_id)})
-        raise HTTPException(status_code=500, detail="Internal server error")
+    """Not connected to any provider yet."""
+    raise _not_available()
 
 
 @router.post("/webhook/{provider}", status_code=200)
@@ -187,46 +146,9 @@ async def payment_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Receive payment status updates from GCC payment providers.
-
-    Auth-free endpoint — validates provider signature from payload.
-    STUB: logs receipt and updates session status.
-    """
-    try:
-        payload = await request.json()
-        provider_session_id = (
-            payload.get("sessionId")  # mada/benefit shape
-            or payload.get("paymentId")  # knet shape
-            or payload.get("merchantRefNumber")  # fawry shape
-        )
-        status_str = str(payload.get("status", "")).upper()
-        new_status = "paid" if status_str in ("PAID", "SUCCESS", "CAPTURED") else "failed"
-
-        if provider_session_id:
-            row = await db.execute(
-                select(GccPaymentSession).where(
-                    GccPaymentSession.provider_session_id == provider_session_id
-                )
-            )
-            session = row.scalar_one_or_none()
-            if session:
-                session.status = new_status
-                session.webhook_payload = payload
-                if new_status == "paid":
-                    # Mark corresponding invoice paid
-                    inv_row = await db.execute(
-                        select(Invoice).where(Invoice.id == session.invoice_id)
-                    )
-                    invoice = inv_row.scalar_one_or_none()
-                    if invoice and invoice.status != InvoiceStatus.PAID:
-                        invoice.status = InvoiceStatus.PAID
-                await db.commit()
-
-        log.info("gcc_webhook: provider=%s status=%s", provider, new_status)
-        return {"received": True}
-    except Exception as e:
-        log.error("gcc_webhook failed: %s", str(e))
-        return {"received": False}
+    """Refused until a provider is connected: its signature must be checked against a stored secret here."""
+    log.warning("payment webhook refused: provider=%s is not connected", provider)
+    raise _not_available()
 
 
 @router.get("/sessions", response_model=SessionsOut)

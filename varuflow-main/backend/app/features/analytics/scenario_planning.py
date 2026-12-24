@@ -14,6 +14,8 @@ from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
 from .ceo import Scenario
 from app.features.auth.organization import OrgPlan
+from app.services.local_time import local_today
+from app.services.sales_figures import collected, still_to_receive
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ceo/scenarios", tags=["scenario_planning"], dependencies=[Depends(require_module("analytics"))])
@@ -54,37 +56,27 @@ class ScenarioPatch(BaseModel):
 
 async def _base_forecast(db: AsyncSession, org_id: str, horizon_days: int) -> tuple[float, dict[date, float], float]:
     """Return (current_balance, inflows_by_date, daily_burn)."""
-    today = date.today()
+    today = local_today()
 
     bank = await db.execute(
         text("SELECT COALESCE(SUM(amount), 0) FROM bank_transactions WHERE org_id=:oid").bindparams(oid=org_id)
     )
     current_balance = float(bank.scalar() or 0)
     if current_balance == 0:
-        inv = await db.execute(
-            text("SELECT COALESCE(SUM(paid_amount),0) FROM invoices WHERE org_id=:oid AND status='paid' AND issued_date >= now()-interval '12 months'").bindparams(oid=org_id)
-        )
+        year_ago = today - timedelta(days=365)
         exp = await db.execute(
-            text("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE org_id=:oid AND status='approved' AND date >= now()-interval '12 months'").bindparams(oid=org_id)
+            text("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE org_id=:oid AND status='APPROVED' AND expense_date >= :since").bindparams(oid=org_id, since=year_ago)
         )
-        current_balance = float(inv.scalar() or 0) - float(exp.scalar() or 0)
+        current_balance = float(await collected(db, org_id, year_ago, today)) - float(exp.scalar() or 0)
 
-    inf_rows = await db.execute(
-        text("""
-            SELECT due_date, COALESCE(outstanding_amount, total_amount - COALESCE(paid_amount,0)) AS expected
-            FROM invoices
-            WHERE org_id=:oid AND status IN ('sent','overdue')
-              AND due_date BETWEEN :today AND :horizon
-        """).bindparams(oid=org_id, today=today, horizon=today + timedelta(days=horizon_days))
-    )
     inflows: dict[date, float] = {}
-    for r in inf_rows:
-        d = r[0] if isinstance(r[0], date) else r[0].date()
-        inflows[d] = inflows.get(d, 0.0) + float(r[1] or 0)
+    for due, left in await still_to_receive(db, org_id):
+        if today <= due <= today + timedelta(days=horizon_days):
+            inflows[due] = inflows.get(due, 0.0) + float(left)
 
     burn = await db.execute(
-        text("SELECT COALESCE(SUM(amount),0)/90.0 FROM expenses WHERE org_id=:oid AND status='approved' AND date >= now()-interval '3 months'")
-        .bindparams(oid=org_id)
+        text("SELECT COALESCE(SUM(amount),0)/90.0 FROM expenses WHERE org_id=:oid AND status='APPROVED' AND expense_date >= :since")
+        .bindparams(oid=org_id, since=today - timedelta(days=90))
     )
     daily_burn = float(burn.scalar() or 0)
 
@@ -185,8 +177,8 @@ async def create_scenario(
     try:
         _require_pro(member["plan"])
         s = Scenario(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             description=body.description,
             horizon_months=min(max(body.horizon_months, 1), 12),
@@ -216,7 +208,7 @@ async def update_scenario(
     try:
         _require_pro(member["plan"])
         s = await db.get(Scenario, uuid.UUID(scenario_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scenario not found")
         if body.name is not None:
             s.name = body.name
@@ -248,7 +240,7 @@ async def delete_scenario(
     try:
         _require_pro(member["plan"])
         s = await db.get(Scenario, uuid.UUID(scenario_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scenario not found")
         await db.delete(s)
         await db.commit()
@@ -269,7 +261,7 @@ async def run_scenario(
     try:
         _require_pro(member["plan"])
         s = await db.get(Scenario, uuid.UUID(scenario_id))
-        if not s or str(s.org_id) != member["org_id"]:
+        if not s or s.org_id != member["org_id"]:
             raise HTTPException(404, "Scenario not found")
 
         org_id = member["org_id"]

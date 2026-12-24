@@ -69,7 +69,7 @@ export default function MembershipTiersPage() {
   async function updateTier(id: string) {
     setError("");
     try {
-      await api.put(`/api/membership-tiers/${id}`, editForm);
+      await api.patch(`/api/membership-tiers/${id}`, editForm);
       setEditingId(null);
       fetchTiers();
     } catch (e) {

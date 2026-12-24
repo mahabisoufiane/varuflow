@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -751,7 +752,7 @@ async def complete_work_order(
         mat_lines = (await db.execute(
             select(WorkOrderMaterialLine).where(WorkOrderMaterialLine.work_order_id == wo_id)
         )).scalars().all()
-        wo.material_lines = list(mat_lines)
+        set_committed_value(wo, "material_lines", list(mat_lines))
 
         movements = await _complete_work_order(db, wo, body.produced_qty, body.material_actuals, org_id)
         await db.commit()
@@ -1026,7 +1027,7 @@ async def build_kit(
             mat_lines.append(ml)
         await db.flush()
 
-        wo.material_lines = mat_lines
+        set_committed_value(wo, "material_lines", mat_lines)
         movements = await _complete_work_order(db, wo, body.qty, None, org_id)
         await db.commit()
         return {"order_number": order_number, "produced_qty": body.qty, "movements": movements}

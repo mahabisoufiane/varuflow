@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useIntlLocale } from "@/hooks/useIntlLocale";
 import { Link } from "@/i18n/navigation";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 
@@ -13,6 +15,8 @@ interface Product { id: string; name: string; sku: string; purchase_price: strin
 interface LineItem { product_id: string; quantity: number; unit_price: string; }
 
 export default function NewPurchaseOrderPage() {
+  const t = useTranslations();
+  const tag = useIntlLocale();
   const router = useRouter();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -69,63 +73,65 @@ export default function NewPurchaseOrderPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <Button asChild variant="ghost" size="sm" className="mb-2 -ml-2 text-muted-foreground">
-          <Link href="/inventory/purchase-orders"><ArrowLeft className="mr-1 h-3.5 w-3.5" />Purchase Orders</Link>
+          <Link href="/inventory/purchase-orders"><ArrowLeft className="mr-1 h-3.5 w-3.5" />{t("console.tree.purchaseOrders")}</Link>
         </Button>
-        <h1 className="text-2xl font-bold text-[var(--vf-text-primary)]">New Purchase Order</h1>
+        <h1 className="text-2xl font-bold text-[var(--vf-text-primary)]">{t("console.create.newPurchaseOrder")}</h1>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="rounded-xl border bg-white p-6 space-y-4">
-          <h2 className="font-semibold text-gray-900">Order details</h2>
+          <h2 className="font-semibold text-gray-900">{t("app.purchaseOrders.details")}</h2>
           <div className="space-y-1.5">
-            <Label>Supplier *</Label>
+            <Label>{t("app.purchaseOrders.supplierLabel")}</Label>
             <select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)}
               className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)]">
-              <option value="">Select supplier…</option>
+              <option value="">{t("app.purchaseOrders.selectSupplier")}</option>
               {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             {suppliers.length === 0 && (
               <p className="text-xs text-muted-foreground">
-                No suppliers yet. <Link href="/inventory/suppliers" className="text-[var(--vf-text-primary)] underline">Add one first.</Link>
+                {t.rich("app.purchaseOrders.noSuppliers", {
+                  link: (chunks) => <Link href="/inventory/suppliers" className="text-[var(--vf-text-primary)] underline">{chunks}</Link>,
+                })}
               </p>
             )}
           </div>
           <div className="space-y-1.5">
-            <Label>Notes</Label>
-            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Delivery instructions, terms…"
+            <Label>{t("app.common.notes")}</Label>
+            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("app.purchaseOrders.notesPlaceholder")}
               className="block w-full resize-none rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)]" />
           </div>
         </div>
 
         <div className="rounded-xl border bg-white p-6 space-y-4">
-          <h2 className="font-semibold text-gray-900">Line items</h2>
+          <h2 className="font-semibold text-gray-900">{t("app.common.lineItems")}</h2>
           <div className="space-y-3">
             {items.map((item, i) => (
               <div key={i} className="flex gap-3 items-end">
                 <div className="flex-1 space-y-1.5">
-                  {i === 0 && <Label>Product</Label>}
+                  {i === 0 && <Label>{t("app.common.product")}</Label>}
                   <select required value={item.product_id} onChange={(e) => setItem(i, "product_id", e.target.value)}
                     className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)]">
-                    <option value="">Select product…</option>
+                    <option value="">{t("app.purchaseOrders.selectProduct")}</option>
                     {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}
                   </select>
                 </div>
                 <div className="w-24 space-y-1.5">
-                  {i === 0 && <Label>Qty</Label>}
+                  {i === 0 && <Label>{t("app.common.qty")}</Label>}
                   <input type="number" min="1" required value={item.quantity}
                     onChange={(e) => setItem(i, "quantity", Number(e.target.value))}
                     className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)]" />
                 </div>
                 <div className="w-28 space-y-1.5">
-                  {i === 0 && <Label>Price (SEK)</Label>}
+                  {i === 0 && <Label>{t("app.common.priceSek")}</Label>}
                   <input type="number" step="0.01" min="0.01" required value={item.unit_price}
                     onChange={(e) => setItem(i, "unit_price", e.target.value)}
                     className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[var(--vf-brand-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--vf-brand-primary)]" />
                 </div>
                 <div className="w-24 space-y-1.5">
-                  {i === 0 && <Label>Total</Label>}
+                  {i === 0 && <Label>{t("app.common.total")}</Label>}
                   <p className="py-2 text-sm font-mono text-right text-gray-600">
-                    {(Number(item.unit_price) * item.quantity || 0).toFixed(2)}
+                    {(Number(item.unit_price) * item.quantity || 0).toLocaleString(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
                 </div>
                 <div className={i === 0 ? "pb-0.5" : ""}>
@@ -139,14 +145,14 @@ export default function NewPurchaseOrderPage() {
             ))}
           </div>
           <Button type="button" variant="outline" size="sm" onClick={addLine}>
-            <Plus className="mr-1.5 h-3.5 w-3.5" />Add line
+            <Plus className="mr-1.5 h-3.5 w-3.5" />{t("app.common.addLine")}
           </Button>
 
           <div className="flex justify-end border-t pt-3">
             <div className="text-right">
-              <p className="text-xs text-muted-foreground">Total (excl. VAT)</p>
+              <p className="text-xs text-muted-foreground">{t("app.quotes.totalExVat")}</p>
               <p className="text-xl font-bold text-[var(--vf-text-primary)]">
-                {total.toLocaleString("sv-SE", { minimumFractionDigits: 2 })} SEK
+                {total.toLocaleString(tag, { minimumFractionDigits: 2 })} SEK
               </p>
             </div>
           </div>
@@ -155,9 +161,9 @@ export default function NewPurchaseOrderPage() {
         {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 
         <div className="flex justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
+          <Button type="button" variant="outline" onClick={() => router.back()}>{t("common.cancel")}</Button>
           <Button type="submit" disabled={saving} className="bg-[var(--vf-brand-primary)] hover:bg-[var(--vf-brand-primary-hover)] text-white">
-            {saving ? "Creating…" : "Create purchase order"}
+            {saving ? t("app.common.creating") : t("app.inventory.createPo")}
           </Button>
         </div>
       </form>

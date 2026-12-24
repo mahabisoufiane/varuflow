@@ -1,5 +1,6 @@
 "use client";
 
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 import { useLocale } from "next-intl";
 import { Navigation, PenLine, CreditCard, Mic } from "lucide-react";
 
@@ -47,7 +48,7 @@ export default function MobileHubPage() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        {FEATURES.map((f) => (
+        {FEATURES.filter((f) => CARD_PAYMENTS_OPEN || f.href !== "mobile/terminal").map((f) => (
           <a
             key={f.href}
             href={`/${locale}/${f.href}`}

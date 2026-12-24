@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
-from app.middleware.plan_check import require_module
+from app.middleware.plan_check import enforce_limit, get_limit_key, require_module
 from app.features.auth.organization import Organization
 from .models import (
     Product,
@@ -51,12 +51,7 @@ from app.schemas.inventory import (
     WarehouseUpdate,
 )
 from app.services.pdf_generator import generate_purchase_order_pdf
-from app.services.plan_limits import (
-    RESOURCE_PRODUCTS,
-    RESOURCE_WAREHOUSES,
-    LimitExceededError,
-    check_limit,
-)
+from app.services.plan_limits import RESOURCE_PRODUCTS, RESOURCE_WAREHOUSES
 from app.features.compliance.audit_models import AuditLogEntry
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"], dependencies=[Depends(require_module("inventory"))])
@@ -113,22 +108,10 @@ async def create_product(
 ):
     org_id = _org(ctx)
     # ── Plan limit: max products ───────────────────────────────────────────────
-    _org_plan = await db.scalar(select(Organization.plan).where(Organization.id == org_id))
     _product_count = await db.scalar(
         select(func.count()).select_from(Product).where(Product.org_id == org_id)
     ) or 0
-    try:
-        check_limit(_org_plan, RESOURCE_PRODUCTS, _product_count)
-    except LimitExceededError as _exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "PLAN_LIMIT_EXCEEDED",
-                "resource": RESOURCE_PRODUCTS,
-                "limit": _exc.limit,
-                "current": _exc.current,
-            },
-        )
+    enforce_limit(await get_limit_key(ctx[1], db), RESOURCE_PRODUCTS, _product_count)
     # ──────────────────────────────────────────────────────────────────────────
     # Serialise on the org row so two simultaneous POSTs with the same SKU
     # cannot both pass the existence check and both INSERT. The Product
@@ -517,22 +500,10 @@ async def create_warehouse(
 ):
     org_id = _org(ctx)
     # ── Plan limit: max warehouses ─────────────────────────────────────────────
-    _org_plan = await db.scalar(select(Organization.plan).where(Organization.id == org_id))
     _wh_count = await db.scalar(
         select(func.count()).select_from(Warehouse).where(Warehouse.org_id == org_id)
     ) or 0
-    try:
-        check_limit(_org_plan, RESOURCE_WAREHOUSES, _wh_count)
-    except LimitExceededError as _exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "PLAN_LIMIT_EXCEEDED",
-                "resource": RESOURCE_WAREHOUSES,
-                "limit": _exc.limit,
-                "current": _exc.current,
-            },
-        )
+    enforce_limit(await get_limit_key(ctx[1], db), RESOURCE_WAREHOUSES, _wh_count)
     # ──────────────────────────────────────────────────────────────────────────
     wh = Warehouse(org_id=org_id, **body.model_dump())
     db.add(wh)

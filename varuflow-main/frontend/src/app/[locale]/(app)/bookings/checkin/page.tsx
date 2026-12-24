@@ -1,82 +1,94 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { api } from "@/lib/api-client";
+import LoadError from "@/components/app/LoadError";
 import { toast } from "sonner";
-import { CheckCircle2, XCircle, QrCode, Search } from "lucide-react";
+import { CheckCircle2, XCircle, Search } from "lucide-react";
 import styles from "./page.module.scss";
 
-interface TodayBooking {
+type Status = "booked" | "confirmed" | "checked_in" | "completed" | "cancelled" | "no_show" | "waitlisted";
+
+interface Appointment {
   id: string;
-  customer_name: string;
-  service: string;
-  staff_name: string;
+  service_id: string;
+  staff_id: string;
+  customer_id: string | null;
   start_time: string;
   end_time: string;
-  status: "confirmed" | "checked_in" | "no_show" | "completed";
-  qr_code_url: string | null;
+  status: Status;
 }
+
+const STATUS_CLASS: Partial<Record<Status, keyof typeof styles>> = {
+  checked_in: "statusCheckedIn",
+  no_show: "statusNoShow",
+  completed: "statusCompleted",
+};
+
+const HIDDEN: Status[] = ["cancelled", "waitlisted"];
+
+const time = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** Id → name lookup from a list the API returns. */
+const byId = <T extends { id: string }>(list: T[], name: (row: T) => string) =>
+  Object.fromEntries(list.map((row) => [row.id, name(row)])) as Record<string, string>;
 
 export default function CheckInPage() {
   const t = useTranslations("bookings");
-  const [bookings, setBookings] = useState<TodayBooking[]>([]);
+  const [bookings, setBookings] = useState<Appointment[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
-  const [qrModal, setQrModal] = useState<string | null>(null);
 
-  async function fetchBookings() {
+  const load = useCallback(async () => {
     try {
-      const data = await api.get<TodayBooking[]>("/api/bookings/today");
-      setBookings(data || []);
+      const from = new Date();
+      from.setHours(0, 0, 0, 0);
+      const to = new Date(from);
+      to.setDate(to.getDate() + 1);
+      const day = new URLSearchParams({ start_from: from.toISOString(), start_to: to.toISOString() });
+      // Appointments carry ids only; the names come from three other lists.
+      const [list, services, staff, customers] = await Promise.all([
+        api.get<Appointment[]>(`/api/bookings/appointments?${day}`),
+        api.get<{ id: string; name: string }[]>("/api/bookings/services"),
+        api.get<{ id: string; name: string }[]>("/api/bookings/staff"),
+        api.get<{ id: string; company_name: string }[]>("/api/invoicing/customers?limit=500"),
+      ]);
+      setBookings(list.filter((b) => !HIDDEN.includes(b.status)));
+      setNames({
+        ...byId(services, (s) => s.name),
+        ...byId(staff, (s) => s.name),
+        ...byId(customers, (c) => c.company_name),
+      });
+      setFailed(false);
     } catch {
-      toast.error(t("loadError"));
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    fetchBookings();
   }, []);
 
-  async function handleCheckIn(id: string) {
+  useEffect(() => { load(); }, [load]);
+
+  async function setStatus(id: string, status: "checked_in" | "no_show") {
     try {
-      await api.post(`/api/bookings/${id}/checkin`, {});
-      toast.success(t("checkedIn"));
-      fetchBookings();
+      await api.post(`/api/bookings/appointments/${id}/status`, { status });
+      toast.success(t(status === "checked_in" ? "checkedIn" : "markedNoShow"));
+      load();
     } catch {
-      toast.error(t("checkinError"));
+      toast.error(t(status === "checked_in" ? "checkinError" : "noShowError"));
     }
   }
 
-  async function handleNoShow(id: string) {
-    try {
-      await api.post(`/api/bookings/${id}/noshow`, {});
-      toast.success(t("markedNoShow"));
-      fetchBookings();
-    } catch {
-      toast.error(t("noShowError"));
-    }
-  }
+  const customerName = (b: Appointment) =>
+    (b.customer_id && names[b.customer_id]) || t("noCustomer");
 
   const filtered = bookings.filter((b) =>
-    b.customer_name.toLowerCase().includes(search.toLowerCase())
+    customerName(b).toLowerCase().includes(search.toLowerCase())
   );
-
-  const statusColors: Record<string, string> = {
-    confirmed: "bg-blue-100 text-blue-800",
-    checked_in: "bg-green-100 text-green-800",
-    no_show: "bg-red-100 text-red-800",
-    completed: "bg-gray-100 text-gray-800",
-  };
-
-  const STATUS_MODULE: Record<string, keyof typeof styles> = {
-    confirmed:  "statusConfirmed",
-    checked_in: "statusCheckedIn",
-    no_show:    "statusNoShow",
-    completed:  "statusCompleted",
-  };
 
   if (loading) {
     return (
@@ -85,6 +97,8 @@ export default function CheckInPage() {
       </div>
     );
   }
+
+  if (failed) return <LoadError onRetry={load} />;
 
   return (
     <div className="space-y-6">
@@ -110,79 +124,38 @@ export default function CheckInPage() {
               className="vf-bg-card vf-border rounded-lg p-4 flex items-center justify-between"
             >
               <div className="space-y-1">
-                <p className="vf-text-1 font-medium">{booking.customer_name}</p>
+                <p className="vf-text-1 font-medium">{customerName(booking)}</p>
                 <p className="vf-text-m text-sm">
-                  {booking.service} &middot; {booking.staff_name}
+                  {names[booking.service_id] ?? "—"} &middot; {names[booking.staff_id] ?? "—"}
                 </p>
                 <p className="vf-text-m text-sm">
-                  {new Date(booking.start_time).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}{" "}
-                  &ndash;{" "}
-                  {new Date(booking.end_time).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {time(booking.start_time)} &ndash; {time(booking.end_time)}
                 </p>
-                <span
-                  className={styles[STATUS_MODULE[booking.status] ?? "statusConfirmed"]}
-                >
-                  {booking.status.replace("_", " ")}
+                <span className={styles[STATUS_CLASS[booking.status] ?? "statusConfirmed"]}>
+                  {t(`status_${booking.status}`)}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                {booking.qr_code_url && (
+              {(booking.status === "booked" || booking.status === "confirmed") && (
+                <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setQrModal(booking.qr_code_url)}
-                    className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm hover:bg-accent vf-border"
-                    title={t("showQr")}
+                    onClick={() => setStatus(booking.id, "checked_in")}
+                    className="inline-flex items-center gap-1 rounded-md bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-700"
                   >
-                    <QrCode className="h-4 w-4" />
+                    <CheckCircle2 className="h-4 w-4" />
+                    {t("checkInBtn")}
                   </button>
-                )}
-                {booking.status === "confirmed" && (
-                  <>
-                    <button
-                      onClick={() => handleCheckIn(booking.id)}
-                      className="inline-flex items-center gap-1 rounded-md bg-green-600 px-3 py-1.5 text-sm text-white hover:bg-green-700"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      {t("checkInBtn")}
-                    </button>
-                    <button
-                      onClick={() => handleNoShow(booking.id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
-                    >
-                      <XCircle className="h-4 w-4" />
-                      {t("noShow")}
-                    </button>
-                  </>
-                )}
-              </div>
+                  <button
+                    onClick={() => setStatus(booking.id, "no_show")}
+                    className="inline-flex items-center gap-1 rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
+                  >
+                    <XCircle className="h-4 w-4" />
+                    {t("noShow")}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
-        </div>
-      )}
-
-      {qrModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-          onClick={() => setQrModal(null)}
-        >
-          <div
-            className="vf-bg-card rounded-lg p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <img src={qrModal} alt="QR Code" className="h-64 w-64" />
-            <button
-              onClick={() => setQrModal(null)}
-              className="mt-4 w-full rounded-md border px-3 py-2 text-sm vf-border hover:bg-accent"
-            >
-              {t("close")}
-            </button>
-          </div>
         </div>
       )}
     </div>

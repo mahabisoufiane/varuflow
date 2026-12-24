@@ -8,8 +8,8 @@ Tier mapping:
   OrgPlan.PRO        → paid tiers (Starter 499 SEK + Professional 1490 SEK)
   OrgPlan.ENTERPRISE → unlimited (-1 sentinel), contact sales (3990 SEK)
 
-Both Starter and Professional map to OrgPlan.PRO in the DB; Stripe price ID
-determines the billing amount, but feature/module access is identical.
+Both Starter and Professional map to OrgPlan.PRO in the DB and open the same modules.
+Their limits differ: see app/services/plan_access.py, which also knows about the trial.
 
 Limit sentinel:
   -1  means unlimited; get_limit() returns None for unlimited.
@@ -85,6 +85,15 @@ _PRO: dict[str, int] = {
     RESOURCE_AI_CALLS_PER_DAY:   200,
 }
 
+# The Starter tier of PRO, with the limits on the pricing page (Organization.plan_tier = "starter").
+_STARTER_PAID: dict[str, int] = {
+    **_PRO,
+    RESOURCE_USERS:               5,
+    RESOURCE_PRODUCTS:        2_000,
+    RESOURCE_INVOICES_PER_MONTH: 200,
+    RESOURCE_CUSTOMERS:         500,
+}
+
 _ENTERPRISE: dict[str, int] = {
     RESOURCE_USERS:              _UNLIMITED,
     RESOURCE_WAREHOUSES:         _UNLIMITED,
@@ -123,12 +132,14 @@ _ENTERPRISE_FEATURES: frozenset[str] = _PRO_FEATURES | frozenset({
 # load time).
 PLAN_LIMITS: dict[str, dict[str, int]] = {
     "FREE":       _STARTER,
+    "STARTER":    _STARTER_PAID,
     "PRO":        _PRO,
     "ENTERPRISE": _ENTERPRISE,
 }
 
 PLAN_FEATURES: dict[str, frozenset[str]] = {
     "FREE":       _STARTER_FEATURES,
+    "STARTER":    _PRO_FEATURES - {FEATURE_ADVANCED_REPORTS},
     "PRO":        _PRO_FEATURES,
     "ENTERPRISE": _ENTERPRISE_FEATURES,
 }

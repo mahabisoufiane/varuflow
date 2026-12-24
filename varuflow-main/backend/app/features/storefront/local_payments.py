@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -26,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
-from app.features.invoicing.models import Payment, PaymentMethod
 from .local_payments_models import LocalPaymentConfig, LocalPaymentSession
 
 router = APIRouter(prefix="/api/local-payments", tags=["local_payments"], dependencies=[Depends(require_module("invoicing"))])
@@ -117,18 +116,12 @@ def _session_out(s: LocalPaymentSession) -> SessionOut:
     )
 
 
-def _stub_redirect_url(provider: str, session_id: str) -> str:
-    bases = {
-        "klarna": "https://payment.klarna.com/checkout",
-        "swish": "https://mss.cpc.getswish.net/swish-cpcapi/api/v1/paymentrequests",
-        "vipps": "https://api.vipps.no/epayment/v1/payments",
-        "tabby": "https://checkout.tabby.ai",
-        "tamara": "https://checkout.tamara.co",
-        "mada": "https://pay.saudipayments.com/checkout",
-        "knet": "https://gateway.knet.com.kw/PaymentHTTP.htm",
-    }
-    base = bases.get(provider, "https://checkout.example.com")
-    return f"{base}/{session_id}"
+def _not_available() -> HTTPException:
+    """No contract or signature check exists for these providers yet. Saying so beats a fake checkout."""
+    return HTTPException(
+        status_code=501,
+        detail={"code": "NOT_AVAILABLE", "message": "This payment method is not available yet."},
+    )
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -228,60 +221,8 @@ async def create_session(
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a payment session. Validates provider is enabled for this org."""
-    org_id = _org(ctx)
-    if body.provider not in SUPPORTED_PROVIDERS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unknown provider: {body.provider}. Valid: {sorted(SUPPORTED_PROVIDERS)}",
-        )
-    try:
-        # Verify provider is enabled for this org
-        cfg_row = await db.execute(
-            select(LocalPaymentConfig).where(
-                LocalPaymentConfig.org_id == org_id,
-                LocalPaymentConfig.provider == body.provider,
-                LocalPaymentConfig.is_enabled.is_(True),
-            )
-        )
-        if not cfg_row.scalar_one_or_none():
-            raise HTTPException(
-                status_code=422,
-                detail=f"Provider '{body.provider}' is not enabled for this organisation",
-            )
-
-        invoice_id: Optional[uuid.UUID] = None
-        if body.invoice_id:
-            invoice_id = uuid.UUID(body.invoice_id)
-
-        stub_provider_session_id = f"stub-{body.provider}-{uuid.uuid4().hex[:12]}"
-        redirect_url = _stub_redirect_url(body.provider, stub_provider_session_id)
-
-        session = LocalPaymentSession(
-            org_id=org_id,
-            invoice_id=invoice_id,
-            provider=body.provider,
-            amount=body.amount,
-            currency=body.currency,
-            customer_email=body.customer_email,
-            customer_name=body.customer_name,
-            status="pending",
-            provider_session_id=stub_provider_session_id,
-            redirect_url=redirect_url,
-            callback_url=body.callback_url,
-        )
-        db.add(session)
-        await db.commit()
-        await db.refresh(session)
-        return _session_out(session)
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(
-            "local_payments_create_session failed: %s", str(e),
-            extra={"org_id": str(org_id)},
-        )
-        raise HTTPException(status_code=500, detail="Internal server error")
+    """Not connected to any provider yet."""
+    raise _not_available()
 
 
 @router.get("/sessions", response_model=dict)
@@ -395,82 +336,6 @@ async def payment_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Receive payment status callbacks from local payment providers.
-
-    Auth-free endpoint — validates provider identity via payload.
-    On captured status, auto-records a Payment against the linked invoice.
-    """
-    try:
-        payload = await request.json()
-        provider_session_id = (
-            payload.get("sessionId")
-            or payload.get("session_id")
-            or payload.get("paymentId")
-            or payload.get("payment_id")
-            or payload.get("orderId")
-        )
-        raw_status = str(payload.get("status", "")).upper()
-        if raw_status in ("PAID", "SUCCESS", "CAPTURED", "APPROVED"):
-            new_status = "captured"
-        elif raw_status in ("FAILED", "DECLINED", "REJECTED"):
-            new_status = "failed"
-        elif raw_status in ("CANCELLED", "CANCELED"):
-            new_status = "cancelled"
-        elif raw_status in ("AUTHORIZED",):
-            new_status = "authorized"
-        else:
-            new_status = None  # unknown — don't update
-
-        if provider_session_id:
-            row = await db.execute(
-                select(LocalPaymentSession).where(
-                    LocalPaymentSession.provider_session_id == provider_session_id,
-                    LocalPaymentSession.provider == provider,  # prevent cross-provider spoofing
-                )
-            )
-            session = row.scalar_one_or_none()
-            if session and new_status:
-                session.status = new_status
-                session.provider_response = payload
-                session.updated_at = datetime.now(timezone.utc)
-
-                if new_status == "captured" and session.invoice_id:
-                    # Determine payment method enum value
-                    provider_to_method = {
-                        "klarna": "OTHER",
-                        "swish": "OTHER",
-                        "vipps": "OTHER",
-                        "tabby": "OTHER",
-                        "tamara": "OTHER",
-                        "mada": "OTHER",
-                        "knet": "OTHER",
-                    }
-                    method_str = provider_to_method.get(provider, "BANK_TRANSFER")
-                    try:
-                        method = PaymentMethod(method_str)
-                    except ValueError:
-                        method = PaymentMethod.BANK_TRANSFER
-
-                    payment = Payment(
-                        org_id=session.org_id,
-                        invoice_id=session.invoice_id,
-                        amount=session.amount,
-                        payment_date=date.today(),
-                        method=method,
-                        reference=f"Auto-recorded via {provider} webhook",
-                        currency=session.currency,
-                    )
-                    db.add(payment)
-
-                await db.commit()
-
-        logger.info(
-            "local_payment_webhook: provider=%s status=%s session=%s",
-            provider,
-            new_status,
-            provider_session_id,
-        )
-        return {"received": True}
-    except Exception as e:
-        logger.error("local_payment_webhook failed: provider=%s error=%s", provider, str(e))
-        return {"received": False}
+    """Refused until a provider is connected: its signature must be checked against a stored secret here."""
+    logger.warning("payment webhook refused: provider=%s is not connected", provider)
+    raise _not_available()

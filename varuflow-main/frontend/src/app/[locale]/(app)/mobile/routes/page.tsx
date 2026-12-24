@@ -285,7 +285,7 @@ export default function RoutesPage() {
       // Upload photo if present
       let photoUrl: string | null = null;
       if (podPhotoFile) {
-        const uploaded = await api.upload<{ url?: string }>("/api/mobile/upload-pod-photo", podPhotoFile);
+        const uploaded = await api.upload<{ url?: string }>("/api/uploads", podPhotoFile);
         photoUrl = uploaded.url ?? null;
       }
 

@@ -250,8 +250,9 @@ class TestInventoryRouterLimits:
         assert "RESOURCE_WAREHOUSES" in src
 
     def test_limit_exceeded_error_raised_as_403(self):
-        src = _src("features/inventory/inventory.py")
-        assert "PLAN_LIMIT_EXCEEDED" in src
+        # enforce_limit in middleware/plan_check.py raises the structured 403.
+        assert "enforce_limit(" in _src("features/inventory/inventory.py")
+        assert "PLAN_LIMIT_EXCEEDED" in _src("middleware/plan_check.py")
 
 
 class TestInvoicingRouterLimits:
@@ -264,8 +265,9 @@ class TestInvoicingRouterLimits:
         assert "RESOURCE_INVOICES_PER_MONTH" in src
 
     def test_structured_403_in_invoicing(self):
-        src = _src("features/invoicing.py")
-        assert "PLAN_LIMIT_EXCEEDED" in src
+        # enforce_limit in middleware/plan_check.py raises the structured 403.
+        assert "enforce_limit(" in _src("features/invoicing.py")
+        assert "PLAN_LIMIT_EXCEEDED" in _src("middleware/plan_check.py")
 
 
 class TestTeamRouterLimits:

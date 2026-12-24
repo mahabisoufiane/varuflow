@@ -4,6 +4,7 @@ import { api } from "@/lib/api-client";
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import {
   AlertTriangle, ShieldCheck, RefreshCw, ChevronDown, ChevronUp,
   Search, X, Check, Flag, Clock, TrendingDown
@@ -63,6 +64,7 @@ export default function AnomalyDetectionPage() {
   const [findings, setFindings] = useState<Finding[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("open");
@@ -86,9 +88,10 @@ export default function AnomalyDetectionPage() {
       setFindings(fData.items ?? fData);
       setTotal(fData.total ?? 0);
       setSummary(sData.breakdown ?? []);
+      setFailed(false);
     } catch (err: any) {
       if (err?.status === 401) router.push(`/${locale}/auth/login`);
-      else toast.error("Failed to load anomalies");
+      else setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -195,6 +198,8 @@ export default function AnomalyDetectionPage() {
         <div className="flex justify-center py-16">
           <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
+      ) : failed ? (
+        <LoadError onRetry={load} />
       ) : findings.length === 0 ? (
         <div className="rounded-2xl border bg-card flex flex-col items-center justify-center py-20 text-center">
           <ShieldCheck className="h-12 w-12 text-green-500 mb-4" />

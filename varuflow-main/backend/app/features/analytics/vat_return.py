@@ -26,15 +26,17 @@ from xml.etree import ElementTree as ET
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module, require_role
 from app.features.expenses.models import Expense, ExpenseStatus
+from app.features.invoicing.credit_note import CreditNote, CreditNoteLine, CreditNoteStatus
 from app.features.invoicing.models import Invoice, InvoiceLineItem, InvoiceStatus
+from app.features.pos.models import PosPaymentMethod, PosSale, PosSaleItem
 from app.features.auth.organization import OrgRole
 
 # VAT returns are manager-level finance data — gate at ADMIN.
@@ -88,7 +90,7 @@ class FilePeriodIn(BaseModel):
 
 
 class AuditTrailLine(BaseModel):
-    source: str          # INVOICE | EXPENSE
+    source: str          # INVOICE | CREDIT_NOTE | DEPOSIT | POS | POS_REFUND | EXPENSE
     id: uuid.UUID
     date: date
     reference: str       # invoice_number or description
@@ -109,182 +111,159 @@ class AuditTrailOut(BaseModel):
 
 # ─── VAT computation ────────────────────────────────────────────────────────
 
+def _sales_sources(org_id: uuid.UUID, from_date: date, to_date: date) -> list[tuple]:
+    """Every kind of sales line of the period, once: ``(kind, sign, line, join, day, reference, rate, where)``.
+
+    Till sales on account already became an invoice, so they are left out of the till.
+    A refunded till sale counts on its day, and is taken off on the day of the refund.
+    """
+    day = lambda column: func.date(func.timezone("Europe/Stockholm", column))
+    final, deposit = aliased(Invoice), aliased(Invoice)
+    till = (PosSale, PosSaleItem.sale_id == PosSale.id)
+    till_where = [PosSale.org_id == org_id, PosSale.payment_method != PosPaymentMethod.ACCOUNT]
+    sold, refunded = day(PosSale.created_at), day(PosSale.refunded_at)
+    return [
+        ("INVOICE", 1, InvoiceLineItem, (Invoice, InvoiceLineItem.invoice_id == Invoice.id),
+         Invoice.issue_date, Invoice.invoice_number, Invoice.exchange_rate, [
+             Invoice.org_id == org_id,
+             Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
+             Invoice.issue_date.between(from_date, to_date)]),
+        ("CREDIT_NOTE", -1, CreditNoteLine, (CreditNote, CreditNoteLine.credit_note_id == CreditNote.id),
+         CreditNote.issue_date, CreditNote.number, literal(1), [
+             CreditNote.org_id == org_id,
+             CreditNote.status == CreditNoteStatus.ISSUED,
+             CreditNote.issue_date.between(from_date, to_date)]),
+        # A final invoice holds the whole job. The part on the deposit invoice was declared with that one.
+        ("DEPOSIT", -1, InvoiceLineItem, (final, InvoiceLineItem.invoice_id == final.parent_invoice_id),
+         final.issue_date, final.invoice_number, final.exchange_rate, [
+             final.org_id == org_id,
+             final.invoice_type == "final",
+             final.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
+             final.issue_date.between(from_date, to_date),
+             select(deposit.id).where(
+                 deposit.id == final.parent_invoice_id, deposit.org_id == org_id,
+                 deposit.invoice_type == "deposit", deposit.status != InvoiceStatus.DRAFT,
+             ).exists()]),
+        # …except what was credited on it before the final invoice was made: that was never taken off.
+        ("DEPOSIT_CREDIT", 1, CreditNoteLine, (final, select(CreditNote.id).where(
+            CreditNote.id == CreditNoteLine.credit_note_id,
+            CreditNote.org_id == org_id,
+            CreditNote.status == CreditNoteStatus.ISSUED,
+            CreditNote.invoice_id == final.parent_invoice_id,
+            CreditNote.issued_at <= final.created_at,
+        ).correlate(CreditNoteLine, final).exists()),
+         final.issue_date, final.invoice_number, final.exchange_rate, [
+             final.org_id == org_id,
+             final.invoice_type == "final",
+             final.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
+             final.issue_date.between(from_date, to_date)]),
+        ("POS", 1, PosSaleItem, till, sold, PosSale.sale_number, PosSale.exchange_rate,
+         [*till_where, sold.between(from_date, to_date)]),
+        ("POS_REFUND", -1, PosSaleItem, till, refunded, PosSale.sale_number, PosSale.exchange_rate,
+         [*till_where, PosSale.is_refunded.is_(True), refunded.between(from_date, to_date)]),
+    ]
+
+
+def _line_vat(line):
+    """Lines hold amounts WITHOUT VAT everywhere (invoices, credit notes, the till)."""
+    return func.round(line.line_total * line.tax_rate / 100, 2)
+
+
+async def _sales_by_rate(
+    db: AsyncSession, org_id: uuid.UUID, from_date: date, to_date: date
+) -> dict[Decimal, tuple[Decimal, Decimal]]:
+    """``{VAT rate: (sales without VAT, VAT)}`` for the period."""
+    found: dict[Decimal, tuple[Decimal, Decimal]] = {}
+    for _, sign, line, join, _, _, factor, where in _sales_sources(org_id, from_date, to_date):
+        rows = await db.execute(
+            select(line.tax_rate, func.sum(line.line_total * factor), func.sum(_line_vat(line) * factor))
+            .join(*join).where(*where).group_by(line.tax_rate)
+        )
+        for rate, net, vat in rows.all():
+            old = found.get(Decimal(rate), (Decimal("0"), Decimal("0")))
+            found[Decimal(rate)] = (old[0] + sign * Decimal(net or 0), old[1] + sign * Decimal(vat or 0))
+    return found
+
+
+async def _approved_expenses(db: AsyncSession, org_id: uuid.UUID, from_date: date, to_date: date) -> Decimal:
+    return Decimal(str((await db.execute(
+        select(func.coalesce(func.sum(Expense.amount), 0)).where(
+            Expense.org_id == org_id,
+            Expense.status == ExpenseStatus.APPROVED,
+            Expense.expense_date.between(from_date, to_date),
+        )
+    )).scalar_one()))
+
+
+def _box(label: str, description: str, amount: Decimal) -> VatBox:
+    return VatBox(label=label, description=description, amount=amount.quantize(Decimal("0.01")))
+
+
+def se_boxes(sales: dict[Decimal, tuple[Decimal, Decimal]], input_vat: Decimal) -> list[VatBox]:
+    """The boxes of Skatteverket's form. Sales at every rate go together in box 05; VAT is per rate in 10-12.
+    Box 06 and 07 are other things (own withdrawals and margin schemes) and must stay empty."""
+    zero = (Decimal("0"), Decimal("0"))
+    rates = {r: sales.get(Decimal(r), zero) for r in (25, 12, 6)}
+    vat_out = sum((v for _, v in rates.values()), Decimal("0"))
+    return [
+        _box("Box 05", "Taxable sales, all rates, without VAT", sum((n for n, _ in rates.values()), Decimal("0"))),
+        _box("Box 10", "Output VAT 25%", rates[25][1]),
+        _box("Box 11", "Output VAT 12%", rates[12][1]),
+        _box("Box 12", "Output VAT 6%", rates[6][1]),
+        _box("Box 48", "Deductible input VAT", input_vat),
+        _box("Box 49", "Net VAT payable", vat_out - input_vat),
+    ]
+
+
 async def _compute_se(
     db: AsyncSession, org_id: uuid.UUID, from_date: date, to_date: date
 ) -> VatReturnOut:
     """Swedish Skatteverket momsdeklaration boxes."""
-    rows = (
-        await db.execute(
-            select(
-                InvoiceLineItem.tax_rate,
-                func.coalesce(func.sum(InvoiceLineItem.line_total - InvoiceLineItem.line_total / (1 + InvoiceLineItem.tax_rate / 100) * (InvoiceLineItem.tax_rate / 100)), 0).label("subtotal"),
-                func.coalesce(func.sum(
-                    InvoiceLineItem.line_total / (1 + InvoiceLineItem.tax_rate / 100) * (InvoiceLineItem.tax_rate / 100)
-                ), 0).label("vat"),
-            )
-            .join(Invoice, InvoiceLineItem.invoice_id == Invoice.id)
-            .where(
-                Invoice.org_id == org_id,
-                Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
-                Invoice.issue_date >= from_date,
-                Invoice.issue_date <= to_date,
-            )
-            .group_by(InvoiceLineItem.tax_rate)
-        )
-    ).all()
-
-    # Build by-rate buckets
-    sales_25 = Decimal("0"); sales_12 = Decimal("0"); sales_6 = Decimal("0")
-    vat_out  = Decimal("0")
-    for row in rows:
-        rate = int(row.tax_rate)
-        sub  = Decimal(str(row.subtotal))
-        vat  = Decimal(str(row.vat))
-        if rate == 25: sales_25 += sub
-        elif rate == 12: sales_12 += sub
-        elif rate == 6:  sales_6  += sub
-        vat_out += vat
-
-    # Input VAT from approved expenses
-    exp_rows = (
-        await db.execute(
-            select(func.coalesce(func.sum(Expense.amount), 0).label("total"))
-            .where(
-                Expense.org_id == org_id,
-                Expense.status == ExpenseStatus.APPROVED,
-                Expense.expense_date >= from_date,
-                Expense.expense_date <= to_date,
-            )
-        )
-    ).scalar_one()
-    # Assume expenses include 25% VAT (conservative: input_vat = total * 25/125)
-    input_vat = Decimal(str(exp_rows)) * Decimal("25") / Decimal("125")
-    net = vat_out - input_vat
-
-    boxes = [
-        VatBox(label="Box 05", description="Taxable sales at 25%",   amount=sales_25.quantize(Decimal("0.01"))),
-        VatBox(label="Box 06", description="Taxable sales at 12%",   amount=sales_12.quantize(Decimal("0.01"))),
-        VatBox(label="Box 07", description="Taxable sales at 6%",    amount=sales_6.quantize(Decimal("0.01"))),
-        VatBox(label="Box 10", description="Output VAT",             amount=vat_out.quantize(Decimal("0.01"))),
-        VatBox(label="Box 48", description="Deductible input VAT",   amount=input_vat.quantize(Decimal("0.01"))),
-        VatBox(label="Box 49", description="Net VAT payable",        amount=net.quantize(Decimal("0.01"))),
-    ]
-    return VatReturnOut(country="SE", from_date=from_date, to_date=to_date, boxes=boxes, net_vat_payable=net)
+    sales = await _sales_by_rate(db, org_id, from_date, to_date)
+    # An expense has no VAT rate of its own yet: 25 % is assumed, so box 48 must be checked by hand.
+    input_vat = await _approved_expenses(db, org_id, from_date, to_date) * Decimal("25") / Decimal("125")
+    boxes = se_boxes(sales, input_vat)
+    return VatReturnOut(country="SE", from_date=from_date, to_date=to_date, boxes=boxes, net_vat_payable=boxes[-1].amount)
 
 
 async def _compute_no(
     db: AsyncSession, org_id: uuid.UUID, from_date: date, to_date: date
 ) -> VatReturnOut:
     """Norwegian Skatteetaten Mva-melding."""
-    rows = (
-        await db.execute(
-            select(
-                InvoiceLineItem.tax_rate,
-                func.coalesce(func.sum(InvoiceLineItem.quantity * InvoiceLineItem.unit_price), 0).label("subtotal"),
-                func.coalesce(func.sum(InvoiceLineItem.line_total - InvoiceLineItem.quantity * InvoiceLineItem.unit_price), 0).label("vat"),
-            )
-            .join(Invoice, InvoiceLineItem.invoice_id == Invoice.id)
-            .where(
-                Invoice.org_id == org_id,
-                Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
-                Invoice.issue_date >= from_date,
-                Invoice.issue_date <= to_date,
-            )
-            .group_by(InvoiceLineItem.tax_rate)
-        )
-    ).all()
-
-    sales_25 = Decimal("0"); sales_15 = Decimal("0"); sales_12 = Decimal("0")
-    mva_out  = Decimal("0")
-    for row in rows:
-        rate = int(row.tax_rate)
-        sub  = Decimal(str(row.subtotal))
-        vat  = Decimal(str(row.vat))
-        if rate == 25: sales_25 += sub
-        elif rate == 15: sales_15 += sub
-        elif rate == 12: sales_12 += sub
-        mva_out += vat
-
-    exp_total = (
-        await db.execute(
-            select(func.coalesce(func.sum(Expense.amount), 0))
-            .where(
-                Expense.org_id == org_id,
-                Expense.status == ExpenseStatus.APPROVED,
-                Expense.expense_date >= from_date,
-                Expense.expense_date <= to_date,
-            )
-        )
-    ).scalar_one()
-    input_mva = Decimal(str(exp_total)) * Decimal("25") / Decimal("125")
-    net = mva_out - input_mva
-
+    sales = await _sales_by_rate(db, org_id, from_date, to_date)
+    zero = (Decimal("0"), Decimal("0"))
+    net = lambda rate: sales.get(Decimal(rate), zero)[0]
+    mva_out = sum((v for _, v in sales.values()), Decimal("0"))
+    input_mva = await _approved_expenses(db, org_id, from_date, to_date) * Decimal("25") / Decimal("125")
     boxes = [
-        VatBox(label="Post 3001", description="Salg 25% (standard rate)",    amount=sales_25.quantize(Decimal("0.01"))),
-        VatBox(label="Post 3002", description="Salg 15% (food)",             amount=sales_15.quantize(Decimal("0.01"))),
-        VatBox(label="Post 3003", description="Salg 12% (transport/accom.)", amount=sales_12.quantize(Decimal("0.01"))),
-        VatBox(label="Post 3020", description="Output MVA collected",        amount=mva_out.quantize(Decimal("0.01"))),
-        VatBox(label="Post 3510", description="Input MVA deductible",        amount=input_mva.quantize(Decimal("0.01"))),
-        VatBox(label="Post 3700", description="Net MVA payable",             amount=net.quantize(Decimal("0.01"))),
+        _box("Post 3001", "Salg 25% (standard rate)", net(25)),
+        _box("Post 3002", "Salg 15% (food)", net(15)),
+        _box("Post 3003", "Salg 12% (transport/accom.)", net(12)),
+        _box("Post 3020", "Output MVA collected", mva_out),
+        _box("Post 3510", "Input MVA deductible", input_mva),
+        _box("Post 3700", "Net MVA payable", mva_out - input_mva),
     ]
-    return VatReturnOut(country="NO", from_date=from_date, to_date=to_date, boxes=boxes, net_vat_payable=net)
+    return VatReturnOut(country="NO", from_date=from_date, to_date=to_date, boxes=boxes, net_vat_payable=boxes[-1].amount)
 
 
 async def _compute_gcc(
     db: AsyncSession, org_id: uuid.UUID, from_date: date, to_date: date
 ) -> VatReturnOut:
     """GCC VAT return (UAE/KSA, standard 5%)."""
-    rows = (
-        await db.execute(
-            select(
-                InvoiceLineItem.tax_rate,
-                func.coalesce(func.sum(InvoiceLineItem.quantity * InvoiceLineItem.unit_price), 0).label("subtotal"),
-                func.coalesce(func.sum(InvoiceLineItem.line_total - InvoiceLineItem.quantity * InvoiceLineItem.unit_price), 0).label("vat"),
-            )
-            .join(Invoice, InvoiceLineItem.invoice_id == Invoice.id)
-            .where(
-                Invoice.org_id == org_id,
-                Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
-                Invoice.issue_date >= from_date,
-                Invoice.issue_date <= to_date,
-            )
-            .group_by(InvoiceLineItem.tax_rate)
-        )
-    ).all()
-
-    std_supplies = Decimal("0"); zero_supplies = Decimal("0"); exempt = Decimal("0")
-    output_vat   = Decimal("0")
-    for row in rows:
-        rate = int(row.tax_rate)
-        sub  = Decimal(str(row.subtotal))
-        vat  = Decimal(str(row.vat))
-        if rate == 5:    std_supplies += sub; output_vat += vat
-        elif rate == 0:  zero_supplies += sub
-        else:            exempt += sub
-
-    exp_total = (
-        await db.execute(
-            select(func.coalesce(func.sum(Expense.amount), 0))
-            .where(
-                Expense.org_id == org_id,
-                Expense.status == ExpenseStatus.APPROVED,
-                Expense.expense_date >= from_date,
-                Expense.expense_date <= to_date,
-            )
-        )
-    ).scalar_one()
-    input_vat = Decimal(str(exp_total)) * Decimal("5") / Decimal("105")
-    net = output_vat - input_vat
-
+    sales = await _sales_by_rate(db, org_id, from_date, to_date)
+    zero = (Decimal("0"), Decimal("0"))
+    supplies, output_vat = sales.get(Decimal(5), zero)
+    exempt = sum((n for rate, (n, _) in sales.items() if rate not in (Decimal(5), Decimal(0))), Decimal("0"))
+    input_vat = await _approved_expenses(db, org_id, from_date, to_date) * Decimal("5") / Decimal("105")
     boxes = [
-        VatBox(label="1a",  description="Standard rated supplies (5%)",         amount=std_supplies.quantize(Decimal("0.01"))),
-        VatBox(label="1b",  description="Output VAT @ 5%",                      amount=output_vat.quantize(Decimal("0.01"))),
-        VatBox(label="2",   description="Zero rated supplies",                  amount=zero_supplies.quantize(Decimal("0.01"))),
-        VatBox(label="3",   description="Exempt supplies",                      amount=exempt.quantize(Decimal("0.01"))),
-        VatBox(label="10a", description="Recoverable input VAT",                amount=input_vat.quantize(Decimal("0.01"))),
-        VatBox(label="12",  description="Net VAT payable",                      amount=net.quantize(Decimal("0.01"))),
+        _box("1a", "Standard rated supplies (5%)", supplies),
+        _box("1b", "Output VAT @ 5%", output_vat),
+        _box("2", "Zero rated supplies", sales.get(Decimal(0), zero)[0]),
+        _box("3", "Exempt supplies", exempt),
+        _box("10a", "Recoverable input VAT", input_vat),
+        _box("12", "Net VAT payable", output_vat - input_vat),
     ]
-    return VatReturnOut(country="GCC", from_date=from_date, to_date=to_date, boxes=boxes, net_vat_payable=net)
+    return VatReturnOut(country="GCC", from_date=from_date, to_date=to_date, boxes=boxes, net_vat_payable=boxes[-1].amount)
 
 
 # ─── XML generators ─────────────────────────────────────────────────────────
@@ -605,42 +584,28 @@ async def vat_audit_trail(
         country = country.upper()
         std_rate = Decimal("5") if country in ("AE", "GCC") else Decimal("25")
 
-        # Invoice lines
-        line_rows = (await db.execute(
-            select(
-                InvoiceLineItem.id,
-                Invoice.issue_date,
-                Invoice.invoice_number,
-                InvoiceLineItem.tax_rate,
-                InvoiceLineItem.quantity,
-                InvoiceLineItem.unit_price,
-                InvoiceLineItem.line_total,
-            )
-            .join(Invoice, InvoiceLineItem.invoice_id == Invoice.id)
-            .where(
-                Invoice.org_id == org_id,
-                Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PAID, InvoiceStatus.OVERDUE]),
-                Invoice.issue_date >= from_date,
-                Invoice.issue_date <= to_date,
-            )
-            .order_by(Invoice.issue_date)
-        )).all()
-
+        # The same lines as the return itself, so the totals agree.
         invoice_lines: list[AuditTrailLine] = []
         total_output = Decimal("0")
-        for r in line_rows:
-            subtotal = (Decimal(str(r.quantity)) * Decimal(str(r.unit_price))).quantize(Decimal("0.01"))
-            vat = (Decimal(str(r.line_total)) - subtotal).quantize(Decimal("0.01"))
-            total_output += vat
-            invoice_lines.append(AuditTrailLine(
-                source="INVOICE",
-                id=r.id,
-                date=r.issue_date,
-                reference=r.invoice_number or "—",
-                taxable_amount=subtotal,
-                vat_amount=vat,
-                tax_rate=Decimal(str(r.tax_rate)) if r.tax_rate is not None else None,
-            ))
+        for kind, sign, line, join, day, reference, factor, where in _sales_sources(org_id, from_date, to_date):
+            rows = await db.execute(
+                select(
+                    line.id, day.label("day"), reference.label("reference"), line.tax_rate,
+                    (line.line_total * factor).label("net"), (_line_vat(line) * factor).label("vat"),
+                ).join(*join).where(*where).order_by(day)
+            )
+            for r in rows.all():
+                vat = (sign * Decimal(r.vat)).quantize(Decimal("0.01"))
+                total_output += vat
+                invoice_lines.append(AuditTrailLine(
+                    source=kind,
+                    id=r.id,
+                    date=r.day,
+                    reference=r.reference or "—",
+                    taxable_amount=(sign * Decimal(r.net)).quantize(Decimal("0.01")),
+                    vat_amount=vat,
+                    tax_rate=r.tax_rate,
+                ))
 
         # Expenses
         exp_rows = (await db.execute(

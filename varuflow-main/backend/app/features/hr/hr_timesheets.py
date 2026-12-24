@@ -408,7 +408,7 @@ async def approve_timesheet(
 
         ts.status = "approved"
         ts.approved_at = datetime.now(timezone.utc)
-        ts.approved_by = uuid.UUID(user["id"]) if user.get("id") else None
+        ts.approved_by = uuid.UUID(str(user["id"])) if user.get("id") else None
         if body.comment:
             ts.manager_comment = body.comment
         ts.updated_at = datetime.now(timezone.utc)

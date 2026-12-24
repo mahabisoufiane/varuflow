@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CARD_PAYMENTS_OPEN } from "@/lib/card-payments";
 import { Store, Loader2, Save, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
@@ -139,6 +140,12 @@ export default function StorefrontConfigPage() {
         <h1 className="text-2xl font-semibold">Storefront</h1>
       </div>
 
+      {!CARD_PAYMENTS_OPEN && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          Card payments are not available yet, so customers can look at your products but can&apos;t order online.
+        </p>
+      )}
+
       {/* Shop URL notice */}
       {storefront && (
         <div className="border rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
@@ -217,24 +224,26 @@ export default function StorefrontConfigPage() {
         </div>
 
         {/* Payment methods */}
-        <div>
-          <label className="text-sm font-medium text-gray-700">Payment methods</label>
-          <p className="text-xs text-gray-400 mb-2">Card is always required</p>
-          <div className="flex gap-3 flex-wrap">
-            {PAYMENT_OPTIONS.map((opt) => (
-              <label key={opt.value} className="flex items-center gap-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={paymentMethods.includes(opt.value)}
-                  onChange={() => togglePaymentMethod(opt.value)}
-                  disabled={opt.value === "card"}
-                  className="rounded"
-                />
-                {opt.label}
-              </label>
-            ))}
+        {CARD_PAYMENTS_OPEN && (
+          <div>
+            <label className="text-sm font-medium text-gray-700">Payment methods</label>
+            <p className="text-xs text-gray-400 mb-2">Card is always required</p>
+            <div className="flex gap-3 flex-wrap">
+              {PAYMENT_OPTIONS.map((opt) => (
+                <label key={opt.value} className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={paymentMethods.includes(opt.value)}
+                    onChange={() => togglePaymentMethod(opt.value)}
+                    disabled={opt.value === "card"}
+                    className="rounded"
+                  />
+                  {opt.label}
+                </label>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Currency */}
         <div>

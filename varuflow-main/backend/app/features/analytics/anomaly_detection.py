@@ -21,7 +21,7 @@ from app.middleware.plan_check import require_module
 from .anomaly import AnomalyFinding
 from app.features.expenses.models import Expense
 from app.features.inventory.models import PurchaseOrder, PurchaseOrderItem
-from app.features.invoicing.models import Customer, Invoice, Payment
+from app.features.invoicing.models import Customer, Invoice, Payment, InvoiceStatus
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/anomalies", tags=["anomaly-detection"], dependencies=[Depends(require_module("ai"))])
@@ -87,7 +87,7 @@ async def _scan_unusual_expenses(org_id: uuid.UUID, db: AsyncSession) -> list[di
     """Expense > mean + 2 * std for its category."""
     result = await db.execute(
         select(Expense)
-        .where(Expense.org_id == org_id, Expense.deleted_at.is_(None))
+        .where(Expense.org_id == org_id)
         .order_by(Expense.category_id, Expense.amount)
     )
     expenses = result.scalars().all()
@@ -163,7 +163,7 @@ async def _scan_payment_behavior_change(org_id: uuid.UUID, db: AsyncSession) -> 
     result = await db.execute(
         select(Invoice.customer_id, Invoice.due_date, Payment.payment_date)
         .join(Payment, Payment.invoice_id == Invoice.id)
-        .where(Invoice.org_id == org_id, Invoice.issue_date >= cutoff_12m, Invoice.status == "paid")
+        .where(Invoice.org_id == org_id, Invoice.issue_date >= cutoff_12m, Invoice.status == InvoiceStatus.PAID)
     )
     rows = result.all()
 

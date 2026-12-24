@@ -4,6 +4,7 @@ POST /api/auth/onboarding  — create org for a newly verified user
 GET  /api/auth/me          — return current user + org info
 """
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -16,6 +17,8 @@ from app.middleware.auth import get_current_member, get_current_user
 from app.middleware.rate_limit import per_ip_rate_limit
 from app.features.auth.modules import MemberModule
 from app.features.auth.organization import OrgPlan, OrgRole, Organization, OrganizationMember
+from app.services import trial_service
+from app.services.plan_access import effective_plan
 from app.services.plan_limits import PLAN_MODULES
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -38,9 +41,32 @@ class OrganizationOut(BaseModel):
     org_number: str | None
     vat_number: str | None
     address: str | None
+    # What is paid for. ``active_plan`` is what may be used now: the trial opens PRO while plan is FREE.
     plan: OrgPlan
+    plan_tier: str | None = None
+    base_currency: str = "SEK"
+    active_plan: OrgPlan = OrgPlan.FREE
+    trial_started_at: datetime | None = None
+    trial_ends_at: datetime | None = None
+    trial_days_left: int = 0
+    payment_details: str | None = None
+    invoice_email: str | None = None
 
     model_config = {"from_attributes": True}
+
+    @classmethod
+    def of(cls, org: Organization) -> "OrganizationOut":
+        """Use this, not ``model_validate``: the trial fields are worked out, not stored."""
+        out = cls.model_validate(org)
+        out.active_plan = effective_plan(org)
+        # The last day counts as a day.
+        out.trial_days_left = trial_service.days_remaining(org) + 1 if trial_service.is_trial_active(org) else 0
+        return out
+
+
+def _plan_modules(org: Organization) -> list[str]:
+    modules = PLAN_MODULES.get(effective_plan(org).value, frozenset())
+    return ["*"] if "*" in modules else sorted(modules)
 
 
 class MemberOut(BaseModel):
@@ -106,15 +132,13 @@ async def complete_onboarding(
     )
     if existing:
         org = await db.get(Organization, existing.org_id)
-        plan_key = org.plan.value if hasattr(org.plan, "value") else str(org.plan)
-        plan_mods = PLAN_MODULES.get(plan_key, frozenset())
         return MemberOut(
             user_id=current_user["user_id"],
             email=current_user["email"],
             role=existing.role,
-            organization=OrganizationOut.model_validate(org),
-            allowed_modules=["*"] if "*" in plan_mods else sorted(plan_mods),
-            plan_modules=["*"] if "*" in plan_mods else sorted(plan_mods),
+            organization=OrganizationOut.of(org),
+            allowed_modules=_plan_modules(org),
+            plan_modules=_plan_modules(org),
         )
 
     # Create org + owner membership
@@ -125,6 +149,8 @@ async def complete_onboarding(
         address=body.address,
         plan=OrgPlan.FREE,
     )
+    # The 14 free days promised at sign-up start here, without a card.
+    trial_service.start_trial(org, plan=OrgPlan.PRO.value, source="signup")
     db.add(org)
     await db.flush()  # get org.id before creating member
 
@@ -156,29 +182,25 @@ async def complete_onboarding(
         )
         if existing:
             org = await db.get(Organization, existing.org_id)
-            plan_key = org.plan.value if hasattr(org.plan, "value") else str(org.plan)
-            plan_mods = PLAN_MODULES.get(plan_key, frozenset())
             return MemberOut(
                 user_id=current_user["user_id"],
                 email=current_user["email"],
                 role=existing.role,
-                organization=OrganizationOut.model_validate(org),
-                allowed_modules=["*"] if "*" in plan_mods else sorted(plan_mods),
-                plan_modules=["*"] if "*" in plan_mods else sorted(plan_mods),
+                organization=OrganizationOut.of(org),
+                allowed_modules=_plan_modules(org),
+                plan_modules=_plan_modules(org),
             )
         # Genuinely unknown integrity failure — surface it
         raise HTTPException(status_code=500, detail="Onboarding failed — please retry")
     await db.refresh(org)
 
-    plan_key = org.plan.value if hasattr(org.plan, "value") else str(org.plan)
-    plan_mods = PLAN_MODULES.get(plan_key, frozenset())
     return MemberOut(
         user_id=current_user["user_id"],
         email=current_user["email"],
         role=OrgRole.OWNER,
-        organization=OrganizationOut.model_validate(org),
-        allowed_modules=["*"] if "*" in plan_mods else sorted(plan_mods),
-        plan_modules=["*"] if "*" in plan_mods else sorted(plan_mods),
+        organization=OrganizationOut.of(org),
+        allowed_modules=_plan_modules(org),
+        plan_modules=_plan_modules(org),
     )
 
 
@@ -187,6 +209,8 @@ class OrgUpdateRequest(BaseModel):
     org_number: str | None = Field(None, max_length=20)
     vat_number: str | None = Field(None, max_length=30)
     address: str | None = Field(None, max_length=500)
+    payment_details: str | None = Field(None, max_length=255)
+    invoice_email: str | None = Field(None, max_length=255)
 
 
 @router.put("/org", response_model=OrganizationOut)
@@ -221,9 +245,13 @@ async def update_org(
         org.vat_number = data["vat_number"]
     if "address" in data:
         org.address = data["address"]
+    if "payment_details" in data:
+        org.payment_details = (data["payment_details"] or "").strip() or None
+    if "invoice_email" in data:
+        org.invoice_email = (data["invoice_email"] or "").strip() or None
     await db.commit()
     await db.refresh(org)
-    return org
+    return OrganizationOut.of(org)
 
 
 @router.get("/me", response_model=MemberOut)
@@ -237,8 +265,7 @@ async def get_me(
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
 
-    plan_key = org.plan.value if hasattr(org.plan, "value") else str(org.plan)
-    plan_modules = PLAN_MODULES.get(plan_key, frozenset())
+    plan_modules = PLAN_MODULES.get(effective_plan(org).value, frozenset())
 
     if "*" in plan_modules:
         allowed_modules = ["*"]
@@ -259,7 +286,7 @@ async def get_me(
         user_id=current_user["user_id"],
         email=current_user["email"],
         role=member.role,
-        organization=OrganizationOut.model_validate(org),
+        organization=OrganizationOut.of(org),
         allowed_modules=allowed_modules,
         plan_modules=sorted(plan_modules) if "*" not in plan_modules else ["*"],
     )

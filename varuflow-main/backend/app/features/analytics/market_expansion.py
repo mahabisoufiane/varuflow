@@ -1,4 +1,5 @@
 """Market Expansion Checklist router — per-country expansion readiness."""
+import copy
 import logging
 from datetime import date
 from decimal import Decimal
@@ -178,7 +179,7 @@ async def update_item(
         if not cl:
             raise HTTPException(status_code=404, detail="Checklist not found")
 
-        items = list(cl.items or [])
+        items = copy.deepcopy(cl.items or [])  # a changed copy, or the change is not noticed
         for item in items:
             if item.get("id") == body.item_id:
                 item["done"] = body.done

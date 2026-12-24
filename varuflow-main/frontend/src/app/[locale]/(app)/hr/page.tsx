@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api-client";
 import { isPlanGateError, PlanGateBlock } from "@/components/ui/PlanGate";
 import { RoleGuard } from "@/components/app/RoleContext";
+import LoadError from "@/components/app/LoadError";
 import styles from "./page.module.scss";
 
 interface Employee {
@@ -56,16 +57,18 @@ function HrPageInner() {
   const locale = useLocale();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [planBlocked, setPlanBlocked] = useState<{ module: string; currentPlan: string } | null>(null);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const [filterDept, setFilterDept] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
-  const [addForm, setAddForm] = useState({ name: "", email: "", role: "STAFF" });
+  const [addForm, setAddForm] = useState({ name: "", role: "" });
   const [adding, setAdding] = useState(false);
 
   function loadEmployees() {
     setLoading(true);
+    setFailed(false);
     const params = new URLSearchParams();
     if (filterStatus) params.set("status", filterStatus);
     if (filterDept) params.set("department", filterDept);
@@ -76,7 +79,7 @@ function HrPageInner() {
         if (isPlanGateError(err)) {
           setPlanBlocked({ module: (err as any).module ?? "hr", currentPlan: (err as any).currentPlan ?? "FREE" });
         } else {
-          toast.error("Failed to load employees");
+          setFailed(true);
         }
       })
       .finally(() => setLoading(false));
@@ -94,10 +97,13 @@ function HrPageInner() {
     if (!addForm.name.trim()) { toast.error("Name is required"); return; }
     setAdding(true);
     try {
-      await api.post("/api/team/members", addForm);
+      await api.post("/api/bookings/staff", {
+        name: addForm.name.trim(),
+        role: addForm.role.trim() || null,
+      });
       toast.success("Employee added");
       setShowAddModal(false);
-      setAddForm({ name: "", email: "", role: "STAFF" });
+      setAddForm({ name: "", role: "" });
       loadEmployees();
     } catch {
       toast.error("Failed to add employee");
@@ -154,6 +160,8 @@ function HrPageInner() {
         <div className="flex items-center justify-center h-40">
           <Loader2 className="w-6 h-6 animate-spin text-vf-accent" />
         </div>
+      ) : failed ? (
+        <LoadError onRetry={loadEmployees} />
       ) : filtered.length === 0 ? (
         <p className="vf-text-m text-muted-foreground">No employees found.</p>
       ) : (
@@ -219,22 +227,13 @@ function HrPageInner() {
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-muted-foreground">Email</label>
+                <label className="text-xs font-medium text-muted-foreground">Role</label>
                 <input
                   className="vf-input w-full mt-1"
-                  type="email"
-                  placeholder="jane@company.com"
-                  value={addForm.email}
-                  onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
+                  maxLength={64}
+                  value={addForm.role}
+                  onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value }))}
                 />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Role</label>
-                <select className="vf-input w-full mt-1" value={addForm.role} onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value }))}>
-                  <option value="STAFF">Staff</option>
-                  <option value="ADMIN">Admin</option>
-                  <option value="OWNER">Owner</option>
-                </select>
               </div>
               <div className="flex gap-2 pt-1">
                 <button onClick={handleAddEmployee} disabled={adding} className="vf-btn flex-1 flex items-center justify-center gap-2">

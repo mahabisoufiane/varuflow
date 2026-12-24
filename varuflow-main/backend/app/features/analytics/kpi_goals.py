@@ -14,6 +14,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.middleware.plan_check import require_module
 from .ceo import KpiGoal
+from app.services.sales_figures import collected, gross_margin, invoiced, still_to_receive
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ceo/goals", tags=["kpi_goals"], dependencies=[Depends(require_module("analytics"))])
@@ -35,63 +36,46 @@ METRIC_KEYS = {
 async def _compute_progress(db: AsyncSession, org_id: str, metric_key: str,
                              period_start: date, period_end: date) -> float:
     """Return current actual value for the given metric over the period."""
-    bd = {"oid": org_id, "f": period_start, "t": period_end}
-
     if metric_key == "revenue_total":
-        r = await db.execute(
-            text("SELECT COALESCE(SUM(total_amount),0) FROM invoices WHERE org_id=:oid AND status NOT IN ('draft','cancelled') AND issued_date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        return float(r.scalar() or 0)
+        return float((await invoiced(db, org_id, period_start, period_end))[0])
 
     if metric_key == "revenue_collected":
-        r = await db.execute(
-            text("SELECT COALESCE(SUM(paid_amount),0) FROM invoices WHERE org_id=:oid AND status='paid' AND issued_date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        return float(r.scalar() or 0)
+        return float(await collected(db, org_id, period_start, period_end))
 
-    if metric_key == "new_customers":
-        r = await db.execute(
-            text("SELECT COUNT(*) FROM customers WHERE org_id=:oid AND created_at::date BETWEEN :f AND :t AND deleted_at IS NULL").bindparams(**bd)
-        )
-        return float(r.scalar() or 0)
-
-    if metric_key == "gross_margin_pct":
-        rev = await db.execute(
-            text("SELECT COALESCE(SUM(subtotal),0) FROM invoices WHERE org_id=:oid AND status NOT IN ('draft','cancelled') AND issued_date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        exp = await db.execute(
-            text("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE org_id=:oid AND date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        s = float(rev.scalar() or 0)
-        e = float(exp.scalar() or 0)
-        return round((s - e) / s * 100, 2) if s else 0.0
-
-    if metric_key == "invoice_paid_rate":
-        total = await db.execute(
-            text("SELECT COUNT(*) FROM invoices WHERE org_id=:oid AND status NOT IN ('draft','cancelled') AND issued_date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        paid = await db.execute(
-            text("SELECT COUNT(*) FROM invoices WHERE org_id=:oid AND status='paid' AND issued_date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        t_cnt = float(total.scalar() or 0)
-        p_cnt = float(paid.scalar() or 0)
-        return round(p_cnt / t_cnt * 100, 1) if t_cnt else 0.0
+    if metric_key == "invoices_sent":
+        return float((await invoiced(db, org_id, period_start, period_end))[2])
 
     if metric_key == "outstanding_ar":
+        return float(sum(left for _, left in await still_to_receive(db, org_id)))
+
+    if metric_key == "gross_margin_pct":
+        sales, cost = await gross_margin(db, org_id, period_start, period_end)
+        return round(float((sales - cost) / sales * 100), 2) if sales else 0.0
+
+    period = {"oid": org_id, "f": period_start, "t": period_end}
+    if metric_key == "new_customers":
         r = await db.execute(
-            text("SELECT COALESCE(SUM(outstanding_amount),0) FROM invoices WHERE org_id=:oid AND status IN ('sent','overdue')").bindparams(oid=org_id)
+            text("SELECT COUNT(*) FROM customers WHERE org_id=:oid AND created_at::date BETWEEN :f AND :t AND deleted_at IS NULL").bindparams(**period)
         )
         return float(r.scalar() or 0)
+
+    if metric_key == "invoice_paid_rate":
+        # Of the invoices that should be paid by now: the part whose last payment came in time.
+        due, in_time = (await db.execute(
+            text("""
+                SELECT COUNT(*), COUNT(*) FILTER (WHERE i.status = 'PAID' AND COALESCE(p.last_day, i.due_date) <= i.due_date)
+                FROM invoices i
+                LEFT JOIN (SELECT invoice_id, MAX(payment_date) AS last_day FROM payments GROUP BY invoice_id) p ON p.invoice_id = i.id
+                WHERE i.org_id = :oid AND i.deleted_at IS NULL AND i.status != 'DRAFT'
+                  AND i.issue_date BETWEEN :f AND :t
+                  AND (i.status = 'PAID' OR i.due_date < CURRENT_DATE)
+            """).bindparams(**period)
+        )).one()
+        return round(in_time / due * 100, 1) if due else 0.0
 
     if metric_key == "expense_total":
         r = await db.execute(
-            text("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE org_id=:oid AND date BETWEEN :f AND :t").bindparams(**bd)
-        )
-        return float(r.scalar() or 0)
-
-    if metric_key == "invoices_sent":
-        r = await db.execute(
-            text("SELECT COUNT(*) FROM invoices WHERE org_id=:oid AND status NOT IN ('draft','cancelled') AND issued_date BETWEEN :f AND :t").bindparams(**bd)
+            text("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE org_id=:oid AND status != 'REJECTED' AND expense_date BETWEEN :f AND :t").bindparams(**period)
         )
         return float(r.scalar() or 0)
 
@@ -195,8 +179,8 @@ async def create_goal(
 ):
     try:
         g = KpiGoal(
-            org_id=uuid.UUID(member["org_id"]),
-            user_id=uuid.UUID(member["user_id"]),
+            org_id=member["org_id"],
+            user_id=uuid.UUID(str(member["user_id"])),
             name=body.name,
             metric_key=body.metric_key,
             target_value=Decimal(str(body.target_value)),
@@ -225,7 +209,7 @@ async def update_goal(
 ):
     try:
         g = await db.get(KpiGoal, uuid.UUID(goal_id))
-        if not g or str(g.org_id) != member["org_id"]:
+        if not g or g.org_id != member["org_id"]:
             raise HTTPException(404, "Goal not found")
         if body.name is not None:
             g.name = body.name
@@ -257,7 +241,7 @@ async def delete_goal(
 ):
     try:
         g = await db.get(KpiGoal, uuid.UUID(goal_id))
-        if not g or str(g.org_id) != member["org_id"]:
+        if not g or g.org_id != member["org_id"]:
             raise HTTPException(404, "Goal not found")
         await db.delete(g)
         await db.commit()

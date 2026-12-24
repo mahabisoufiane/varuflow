@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { api, getActiveBranchOrgId, setActiveBranchOrgId } from "@/lib/api-client";
 import { Globe, Check, ChevronDown, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ function countryFlag(code: string | null): string {
 }
 
 export function WorkspaceSwitcher() {
+  const t = useTranslations("app.shell");
   const [branches, setBranches]     = useState<Branch[]>([]);
   const [activeId, setActiveId]     = useState<string | null>(null);
   const [open, setOpen]             = useState(false);
@@ -71,7 +73,7 @@ export function WorkspaceSwitcher() {
           "flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-all",
           "vf-text-m hover:vf-text-2 vf-btn-ghost h-9 border border-[var(--vf-border)]"
         )}
-        title="Switch workspace"
+        title={t("switchWorkspace")}
       >
         <Globe className="h-3.5 w-3.5 shrink-0" />
         <span className="hidden xl:inline max-w-[120px] truncate">
@@ -89,7 +91,7 @@ export function WorkspaceSwitcher() {
           }}
         >
           <p className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider vf-text-m">
-            Workspaces
+            {t("workspaces")}
           </p>
           {branches.map((branch) => {
             const isActive =
@@ -112,7 +114,7 @@ export function WorkspaceSwitcher() {
                 <div className="flex-1 min-w-0">
                   <p className="truncate text-[13px] font-medium">{branch.name}</p>
                   <p className="text-[10px] vf-text-m">
-                    {branch.country_code ?? "Global"} · {branch.base_currency} · {branch.plan}
+                    {branch.country_code ?? t("global")} · {branch.base_currency} · {branch.plan}
                   </p>
                 </div>
                 {isActive && <Check className="h-3.5 w-3.5 shrink-0" />}

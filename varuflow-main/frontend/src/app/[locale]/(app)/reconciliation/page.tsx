@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { RoleGuard } from "@/components/app/RoleContext";
 import { api } from "@/lib/api-client";
 import { toast } from "sonner";
+import LoadError from "@/components/app/LoadError";
 import { CheckCircle, Clock, AlertCircle, ArrowUpCircle, BarChart3, Filter } from "lucide-react";
 import { isPlanGateError, PlanGateBlock } from "@/components/ui/PlanGate";
 import styles from "./page.module.scss";
@@ -68,20 +69,25 @@ function ReconciliationPageInner() {
   const [partial, setPartial] = useState<Invoice[]>([]);
   const [overpaid, setOverpaid] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [planBlocked, setPlanBlocked] = useState<{ module: string; currentPlan: string } | null>(null);
 
-  useEffect(() => { loadSummary(); loadOverview(); }, [period]);
-  useEffect(() => {
-    if (tab === "unmatched") loadUnmatched();
-    else if (tab === "partial") loadPartial();
-    else if (tab === "overpaid") loadOverpaid();
-  }, [tab]);
+  useEffect(() => { loadSummary(); }, [period]);
+  useEffect(() => { loadTab(); }, [tab]);
 
   async function loadSummary() {
     try {
       const data = await api.get(`/api/reconciliation/summary?period=${period}`);
       setSummary(data);
     } catch { toast.error("Failed to load summary"); }
+  }
+
+  function loadTab() {
+    setFailed(false);
+    if (tab === "unmatched") loadUnmatched();
+    else if (tab === "partial") loadPartial();
+    else if (tab === "overpaid") loadOverpaid();
+    else loadOverview();
   }
 
   async function loadOverview() {
@@ -94,7 +100,7 @@ function ReconciliationPageInner() {
         setPlanBlocked({ module: (err as any).module ?? "finance", currentPlan: (err as any).currentPlan ?? "FREE" });
         return;
       }
-      toast.error("Failed to load payments");
+      setFailed(true);
     }
     finally { setLoading(false); }
   }
@@ -103,21 +109,21 @@ function ReconciliationPageInner() {
     try {
       const data = await api.get("/api/reconciliation/unmatched");
       setUnmatched(Array.isArray(data) ? data : []);
-    } catch { toast.error("Failed to load"); }
+    } catch { setFailed(true); }
   }
 
   async function loadPartial() {
     try {
       const data = await api.get("/api/reconciliation/partial");
       setPartial(Array.isArray(data) ? data : []);
-    } catch { toast.error("Failed to load"); }
+    } catch { setFailed(true); }
   }
 
   async function loadOverpaid() {
     try {
       const data = await api.get("/api/reconciliation/overpaid");
       setOverpaid(Array.isArray(data) ? data : []);
-    } catch { toast.error("Failed to load"); }
+    } catch { setFailed(true); }
   }
 
   if (planBlocked) return <PlanGateBlock module={planBlocked.module} currentPlan={planBlocked.currentPlan} featureName="Payment Reconciliation" />;
@@ -189,7 +195,7 @@ function ReconciliationPageInner() {
       </div>
 
       {/* ── Overview tab ─────────────────────────────────────────── */}
-      {tab === "overview" && (
+      {!failed && tab === "overview" && (
         <div className="bg-white border rounded-lg overflow-hidden">
           {loading ? (
             <p className="p-4 text-sm text-gray-400">Loading…</p>
@@ -229,7 +235,8 @@ function ReconciliationPageInner() {
       )}
 
       {/* ── Unmatched tab ────────────────────────────────────────── */}
-      {tab === "unmatched" && (
+      {!loading && failed && <LoadError onRetry={loadTab} />}
+      {!failed && tab === "unmatched" && (
         <div className="bg-white border rounded-lg overflow-hidden">
           {unmatched.length === 0 ? (
             <div className="p-8 text-center text-gray-400">
@@ -271,7 +278,7 @@ function ReconciliationPageInner() {
       )}
 
       {/* ── Partial tab ───────────────────────────────────────────── */}
-      {tab === "partial" && (
+      {!failed && tab === "partial" && (
         <div className="bg-white border rounded-lg overflow-hidden">
           {partial.length === 0 ? (
             <p className="p-6 text-center text-sm text-gray-400">No partially paid invoices.</p>
@@ -311,7 +318,7 @@ function ReconciliationPageInner() {
       )}
 
       {/* ── Overpaid tab ─────────────────────────────────────────── */}
-      {tab === "overpaid" && (
+      {!failed && tab === "overpaid" && (
         <div className="bg-white border rounded-lg overflow-hidden">
           {overpaid.length === 0 ? (
             <p className="p-6 text-center text-sm text-gray-400">No overpaid invoices.</p>
