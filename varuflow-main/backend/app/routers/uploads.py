@@ -56,6 +56,9 @@ async def _upload_to_supabase(
     supabase_url = settings.SUPABASE_URL.rstrip("/")
     service_key = settings.SUPABASE_SERVICE_KEY
 
+    if not supabase_url or not service_key:
+        raise HTTPException(status_code=503, detail="File storage is not set up")
+
     upload_url = f"{supabase_url}/storage/v1/object/{SUPABASE_BUCKET}/{path}"
     headers = {
         "Authorization": f"Bearer {service_key}",

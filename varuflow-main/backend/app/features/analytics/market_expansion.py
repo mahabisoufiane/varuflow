@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -188,7 +189,7 @@ async def update_item(
             raise HTTPException(status_code=404, detail="Item not found")
 
         done_count = sum(1 for i in items if i.get("done"))
-        cl.items = items
+        set_committed_value(cl, "items", items)
         cl.completion_pct = Decimal(str(round(done_count / len(items) * 100, 2))) if items else Decimal("0")
         await db.commit()
         await db.refresh(cl)

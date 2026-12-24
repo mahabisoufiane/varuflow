@@ -18,6 +18,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -390,7 +391,7 @@ async def submit_budget(
             budget.review_notes = body.note
         await db.commit()
         await db.refresh(budget)
-        budget.lines = []
+        set_committed_value(budget, "lines", [])
         return BudgetOut.model_validate(budget)
     except HTTPException:
         raise
@@ -454,7 +455,7 @@ async def request_budget_changes(
         budget.review_notes = body.notes
         await db.commit()
         await db.refresh(budget)
-        budget.lines = []
+        set_committed_value(budget, "lines", [])
         return BudgetOut.model_validate(budget)
     except HTTPException:
         raise

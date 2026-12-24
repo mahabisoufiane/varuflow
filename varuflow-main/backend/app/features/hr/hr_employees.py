@@ -372,7 +372,10 @@ async def create_emergency_contact(
     user, member = auth
     org_id = member.org_id
     try:
-        row = EmployeeEmergencyContact(id=uuid.uuid4(), org_id=org_id, staff_id=staff_id, **body.model_dump())
+        row = EmployeeEmergencyContact(
+            id=uuid.uuid4(), org_id=org_id, staff_id=staff_id, contact_relationship=body.relationship,
+            **body.model_dump(exclude={"relationship"}),
+        )
         db.add(row)
         await db.commit()
         await db.refresh(row)

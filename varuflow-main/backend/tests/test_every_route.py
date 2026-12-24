@@ -30,6 +30,12 @@ BY_FORMAT = {
 }
 
 
+BY_NAME = {
+    "period": "2026-01", "month": "2026-01", "country": "SE", "currency": "SEK", "email": "test@example.com",
+    "time_of_day": "09:00", "locale": "sv", "language": "sv", "timezone": "Europe/Stockholm",
+}
+
+
 class Bodies:
     def __init__(self, spec: dict, ids: dict[str, str]):
         self.spec, self.ids = spec, ids
@@ -61,6 +67,8 @@ class Bodies:
             return self.ids.get(name.removesuffix("_id")) or str(uuid.uuid4())
         if schema.get("format") in BY_FORMAT:
             return BY_FORMAT[schema["format"]]()
+        if kind == "string" and name in BY_NAME:
+            return BY_NAME[name]
         if schema.get("pattern"):
             return self.fitting(schema["pattern"], name)
         if "date" in name or name.endswith("_at"):
@@ -88,19 +96,23 @@ async def test_no_address_crashes(shop, caplog):  # noqa: F811
         method, path = op
         return ({"post": 1 if "{" not in path else 3, "get": 2, "put": 4, "patch": 4, "delete": 5}[method], path)
 
+    def simple_post(op):
+        return op[0] == "post" and "{" not in op[1]
+
     operations = sorted(
         ((m, p) for p, methods in spec["paths"].items() for m in methods
          if m in ("get", "post", "put", "patch", "delete") and not SKIP.search(p)),
         key=order,
     )
-    # The first round creates; the second finds what the first one made.
+    # Create twice: the second time there are products, staff and suppliers to refer to.
+    operations = [o for o in operations if simple_post(o)] + operations + [o for o in operations if o[0] == "get"]
     async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as client:
-        for method, path in operations + [o for o in operations if o[0] == "get"]:
+        for method, path in operations:
             info = spec["paths"][path][method]
 
             def fill(match: re.Match) -> str:
                 before = path[: match.start()].rstrip("/")
-                return made.get(before) or ids.get(match[1].removesuffix("_id")) or str(uuid.uuid4())
+                return BY_NAME.get(match[1]) or made.get(before) or ids.get(match[1].removesuffix("_id")) or str(uuid.uuid4())
 
             url = re.sub(r"\{(\w+)(?::\w+)?\}", fill, path)
             if method == "delete" and url.rsplit("/", 1)[-1] in ids.values():
@@ -135,8 +147,11 @@ async def test_no_address_crashes(shop, caplog):  # noqa: F811
                 except (ValueError, AttributeError):
                     new = None
                 if new:
-                    made.setdefault(path, str(new))
-                    ids.setdefault(path.rsplit("/", 1)[-1].replace("-", "_").removesuffix("s"), str(new))
+                    # Things made in the second round are complete, so they win.
+                    made[path] = str(new)
+                    name = path.rstrip("/").rsplit("/", 1)[-1].replace("-", "_")
+                    if name not in ("customers", "products", "invoices"):
+                        ids[name.removesuffix("s")] = str(new)
     print(f"\n{calls} calls, {len(made)} things created")
     if crashed:
         pytest.fail(f"{len(crashed)} of {calls} calls crashed:\n" + "\n".join(f"{k} :: {v}" for k, v in sorted(crashed.items())))

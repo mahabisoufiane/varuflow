@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_member
 from app.features.integrations.models import NotificationChannel
+from app.services.outside_address import public_https_url
 from app.middleware.plan_check import require_module
 
 router = APIRouter(prefix="/api/integrations/notifications", tags=["integrations_notifications"], dependencies=[Depends(require_module("settings"))])
@@ -138,7 +139,7 @@ async def fire_notification(
                     else:
                         body = _build_teams_payload(event_type, payload)
 
-                    await client.post(ch.webhook_url, json=body)
+                    await client.post(await public_https_url(ch.webhook_url), json=body)
                     ch.last_sent_at = datetime.now(timezone.utc)
                 except Exception as ex:
                     log.warning("fire_notification channel %s failed: %s", ch.id, str(ex))
@@ -186,7 +187,7 @@ async def create_channel(
             org_id=org_id,
             channel_type=body.channel_type,
             name=body.name,
-            webhook_url=body.webhook_url,
+            webhook_url=await public_https_url(body.webhook_url),
             events=body.events,
             is_active=body.is_active,
         )
@@ -222,7 +223,7 @@ async def update_channel(
         if body.name is not None:
             ch.name = body.name
         if body.webhook_url is not None:
-            ch.webhook_url = body.webhook_url
+            ch.webhook_url = await public_https_url(body.webhook_url)
         if body.events is not None:
             ch.events = body.events
         if body.is_active is not None:
@@ -293,7 +294,7 @@ async def test_channel(
             }
 
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(ch.webhook_url, json=body)
+            resp = await client.post(await public_https_url(ch.webhook_url), json=body)
 
         if resp.status_code not in (200, 201, 204):
             raise HTTPException(status_code=502, detail=f"Webhook returned {resp.status_code}")

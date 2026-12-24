@@ -165,6 +165,8 @@ class Organization(SoftDeleteMixin, Base):
         nullable=True,
         index=True,
     )
+    legal_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reporting_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

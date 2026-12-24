@@ -87,7 +87,7 @@ async def _scan_unusual_expenses(org_id: uuid.UUID, db: AsyncSession) -> list[di
     """Expense > mean + 2 * std for its category."""
     result = await db.execute(
         select(Expense)
-        .where(Expense.org_id == org_id, Expense.deleted_at.is_(None))
+        .where(Expense.org_id == org_id)
         .order_by(Expense.category_id, Expense.amount)
     )
     expenses = result.scalars().all()

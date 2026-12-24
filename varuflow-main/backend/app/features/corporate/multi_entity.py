@@ -23,7 +23,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Path, APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -178,7 +178,7 @@ async def create_subsidiary(
 
         sub = Organization(
             name=body.name,
-            slug=f"{body.name.lower().replace(' ', '-')}-{str(uuid.uuid4())[:6]}",
+            base_currency=body.reporting_currency or parent.base_currency,
         )
         # Set hierarchy columns (added by migration)
         sub.parent_org_id = org_id
@@ -257,7 +257,7 @@ async def update_entity(
 
 @router.get("/consolidated/{period}")
 async def consolidated_report(
-    period: str,  # YYYY-MM
+    period: str = Path(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):

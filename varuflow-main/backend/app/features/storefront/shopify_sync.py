@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_member
+from app.services.outside_address import public_https_url
 from app.middleware.plan_check import require_plan
 from app.features.integrations.models import IntegrationConfig
 from app.features.invoicing.models import Customer, Invoice, InvoiceLineItem, InvoiceStatus
@@ -270,10 +271,11 @@ async def shopify_connect(
 ):
     org_id = _org(ctx)
     try:
+        store = (await public_https_url(body.store_url)).removeprefix("https://")
         # Validate credentials by calling /shop.json
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(
-                f"https://{body.store_url}/admin/api/{SHOPIFY_API_VERSION}/shop.json",
+                f"https://{store}/admin/api/{SHOPIFY_API_VERSION}/shop.json",
                 headers={"X-Shopify-Access-Token": body.access_token},
             )
         if resp.status_code == 401:
@@ -281,7 +283,7 @@ async def shopify_connect(
         if resp.status_code != 200:
             raise HTTPException(status_code=422, detail=f"Shopify credential check failed: {resp.status_code}")
 
-        shopify_config: dict = {"store_url": body.store_url, "access_token": body.access_token}
+        shopify_config: dict = {"store_url": store, "access_token": body.access_token}
         if body.api_secret:
             shopify_config["api_secret"] = body.api_secret
 
@@ -297,7 +299,7 @@ async def shopify_connect(
             )
             db.add(cfg)
         await db.commit()
-        return {"connected": True, "store_url": body.store_url}
+        return {"connected": True, "store_url": store}
     except HTTPException:
         raise
     except Exception as e:
@@ -576,7 +578,7 @@ async def woo_connect(
 ):
     org_id = _org(ctx)
     try:
-        store = body.store_url.rstrip("/")
+        store = await public_https_url(body.store_url)
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(
                 f"{store}/wp-json/wc/v3/system_status",

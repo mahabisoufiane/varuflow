@@ -24,7 +24,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Path, APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -302,8 +302,8 @@ class RoyaltyCalculateIn(BaseModel):
 @router.post("/royalties/calculate/{agreement_id}/{period}", response_model=RoyaltyOut)
 async def calculate_royalty(
     agreement_id: uuid.UUID,
-    period: str,    # YYYY-MM
     body: RoyaltyCalculateIn,
+    period: str = Path(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     ctx: tuple = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):

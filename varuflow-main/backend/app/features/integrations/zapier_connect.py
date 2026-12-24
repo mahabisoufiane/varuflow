@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -237,6 +237,7 @@ async def action_create_invoice(
             invoice_number=inv_num,
             status=InvoiceStatus.DRAFT,
             issue_date=now.date(),
+            due_date=now.date() + timedelta(days=customer.payment_terms_days or 30),
             subtotal=body.amount,
             vat_amount=Decimal("0"),
             total_sek=body.amount,

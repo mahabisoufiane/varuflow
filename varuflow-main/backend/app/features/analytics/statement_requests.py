@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -31,8 +31,8 @@ def _org_id(ctx: tuple) -> uuid.UUID:
 class StatementRequestIn(BaseModel):
     customer_id: uuid.UUID
     requested_by: str = "customer"
-    date_from: Optional[str] = None
-    date_to: Optional[str] = None
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
     format: str = "pdf"
 
 
@@ -41,8 +41,8 @@ class StatementRequestOut(BaseModel):
     org_id: uuid.UUID
     customer_id: uuid.UUID
     requested_by: str
-    date_from: Optional[str]
-    date_to: Optional[str]
+    date_from: Optional[date]
+    date_to: Optional[date]
     format: str
     status: str
     file_url: Optional[str]

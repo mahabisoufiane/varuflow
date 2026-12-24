@@ -21,6 +21,7 @@ from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -133,7 +134,7 @@ async def list_timelines(
                     .order_by(ServiceTimelineEvent.sort_order)
                 )
             ).scalars().all()
-            t.events = events
+            set_committed_value(t, "events", events)
             result.append(_timeline_out(t))
         return result
     except Exception as e:
@@ -178,7 +179,7 @@ async def create_timeline(
         if events:
             for ev in events:
                 await db.refresh(ev)
-        timeline.events = events
+        set_committed_value(timeline, "events", events)
         return _timeline_out(timeline)
     except HTTPException:
         raise
@@ -213,7 +214,7 @@ async def list_timelines_for_appointment(
                     .order_by(ServiceTimelineEvent.sort_order)
                 )
             ).scalars().all()
-            t.events = events
+            set_committed_value(t, "events", events)
             result.append(_timeline_out(t))
         return result
     except Exception as e:
@@ -348,7 +349,7 @@ async def get_timeline(
                 .order_by(ServiceTimelineEvent.sort_order)
             )
         ).scalars().all()
-        timeline.events = events
+        set_committed_value(timeline, "events", events)
         return _timeline_out(timeline)
     except HTTPException:
         raise
@@ -387,7 +388,7 @@ async def patch_timeline(
                 .order_by(ServiceTimelineEvent.sort_order)
             )
         ).scalars().all()
-        timeline.events = events
+        set_committed_value(timeline, "events", events)
         return _timeline_out(timeline)
     except HTTPException:
         raise

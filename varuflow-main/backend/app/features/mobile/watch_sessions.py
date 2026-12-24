@@ -147,9 +147,9 @@ async def pair_watch(
         result = await db.execute(stmt)
         await db.commit()
         session = result.scalar_one()
-        out = WatchSessionCreatedOut.model_validate(session)
-        out.session_token = plaintext_token
-        return out
+        return WatchSessionCreatedOut(
+            **WatchSessionOut.model_validate(session, from_attributes=True).model_dump(), session_token=plaintext_token
+        )
     except HTTPException:
         raise
     except Exception as e:
