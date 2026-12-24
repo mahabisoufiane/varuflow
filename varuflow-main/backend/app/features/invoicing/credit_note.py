@@ -76,8 +76,9 @@ class CreditNote(Base):
         DateTime(timezone=True), nullable=True,
     )
     void_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    # This note settled its invoice, so voiding it opens the invoice again.
-    closed_invoice: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False, nullable=False)
+    # The invoice was still open when this note was issued, so voiding the note can open it again.
+    # An invoice that somebody had marked as paid by hand stays paid.
+    invoice_was_open: Mapped[bool] = mapped_column(Boolean, server_default="true", default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )

@@ -112,14 +112,26 @@ def woo_lines(order: dict) -> list[InvoiceLineItem]:
     rows = [(x.get("name") or "WooCommerce item", x.get("quantity", 1), x.get("total"), x.get("total_tax"))
             for x in (*order.get("line_items", []), *order.get("fee_lines", []))]
     rows += [(x.get("method_title") or "Freight", 1, x.get("total"), x.get("total_tax")) for x in order.get("shipping_lines", [])]
-    found = []
+    found, less = [], []
     for name, quantity, net, tax in rows:
         net, tax = Decimal(str(net or "0")), Decimal(str(tax or "0"))
-        if net:
-            # The VAT is rounded to öre, so 24.99 or 25.01 % is 25 %.
-            rate = tax / net * 100
-            rate = min((Decimal(r) for r in ("0", "6", "12", "15", "25")), key=lambda r: abs(r - rate))
-            found.append(_line(name, quantity, net, rate))
+        if not net:
+            continue
+        # The VAT is rounded to öre per piece, so 24.99 or 25.01 % is 25 %. Other rates stay as they are.
+        slack = Decimal("0.01") * max(1, abs(int(quantity or 1)))
+        rate = next(
+            (r for r in map(Decimal, ("0", "5", "6", "12", "15", "25")) if abs(net * r / 100 - tax) <= slack),
+            tax / net * 100,
+        )
+        (found if net > 0 else less).append(_line(name, quantity if net > 0 else 1, net, rate))
+    # A discount is a negative fee in WooCommerce. An invoice row cannot be negative, so it lowers one.
+    for row in less:
+        same = [x for x in found if x.tax_rate == row.tax_rate and x.line_total >= -row.line_total]
+        if not same:
+            raise ValueError("the discount does not fit any row of the order")
+        biggest = max(same, key=lambda x: x.line_total)
+        biggest.line_total += row.line_total
+        biggest.unit_price = (biggest.line_total / biggest.quantity).quantize(Decimal("0.01"))
     return found
 
 

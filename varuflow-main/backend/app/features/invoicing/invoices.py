@@ -283,11 +283,14 @@ async def create_invoice(
                 )
             )
             if parent_inv and parent_inv.deposit_amount:
-                used = await db.scalar(
+                finals = (await db.scalars(
                     scoped_select(Invoice, org_id).where(
                         Invoice.parent_invoice_id == parent_inv.id, Invoice.invoice_type == "final"
-                    ).limit(1)
-                )
+                    )
+                )).all()
+                settled = await settled_by_invoice(db, [f.id for f in finals])
+                # A final invoice that was credited in full is corrected by a new one.
+                used = next((f for f in finals if settled[f.id][1] < payable(f)), None)
                 if used:
                     raise HTTPException(
                         status_code=409,

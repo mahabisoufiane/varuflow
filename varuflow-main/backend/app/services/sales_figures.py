@@ -8,10 +8,11 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.inventory.models import Product, StockLevel
+from app.features.invoicing.credit_note import CreditNote, CreditNoteStatus
 from app.features.invoicing.models import Invoice, InvoiceLineItem, InvoiceStatus, Payment
 from app.services.invoice_balance import amount_due, settled_by_invoice
 from app.services.local_time import local_today
@@ -30,15 +31,37 @@ def _sent(org_id: uuid.UUID | str, start: date, end: date) -> list:
 
 
 async def invoiced(db: AsyncSession, org_id, start: date, end: date) -> tuple[Decimal, Decimal, int]:
-    """``(with VAT, without VAT, number of invoices)`` sent in the period."""
+    """``(with VAT, without VAT, number of invoices)`` sent in the period, less what was credited.
+
+    A final invoice holds the whole job, so the deposit that was invoiced before is taken off.
+    """
+    deposit = case(
+        ((Invoice.invoice_type == "final") & (Invoice.total_sek > 0), func.coalesce(Invoice.deposit_amount, 0)), else_=0
+    )
     gross, net, count = (await db.execute(
         select(
-            func.sum(Invoice.total_sek * Invoice.exchange_rate),
-            func.sum(Invoice.subtotal * Invoice.exchange_rate),
+            func.sum((Invoice.total_sek - deposit) * Invoice.exchange_rate),
+            func.sum(
+                (Invoice.subtotal - deposit * Invoice.subtotal / func.nullif(Invoice.total_sek, 0)) * Invoice.exchange_rate
+            ),
             func.count(),
         ).where(*_sent(org_id, start, end))
     )).one()
-    return Decimal(gross or 0), Decimal(net or 0), count
+    rate = func.coalesce(Invoice.exchange_rate, 1)
+    credit_gross, credit_net = (await db.execute(
+        select(func.sum(CreditNote.total * rate), func.sum(CreditNote.subtotal * rate))
+        .select_from(CreditNote)
+        .outerjoin(Invoice, CreditNote.invoice_id == Invoice.id)
+        .where(
+            CreditNote.org_id == org_id, CreditNote.status == CreditNoteStatus.ISSUED,
+            CreditNote.issue_date.between(start, end),
+        )
+    )).one()
+    return (
+        Decimal(gross or 0) - Decimal(credit_gross or 0),
+        Decimal(net or 0) - Decimal(credit_net or 0),
+        count,
+    )
 
 
 async def collected(db: AsyncSession, org_id, start: date, end: date) -> Decimal:

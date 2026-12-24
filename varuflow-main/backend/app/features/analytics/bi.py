@@ -98,12 +98,13 @@ _ALLOWED_SOURCES = {
     "invoices": {
         "table": """(
             SELECT i.org_id, lower(i.status::text) AS status, i.currency, i.created_at, i.due_date,
-                   i.issue_date AS issued_date, i.total_sek AS total_amount, i.subtotal, i.vat_amount AS tax_amount,
-                   COALESCE(p.paid, 0) AS paid_amount,
+                   i.issue_date AS issued_date, i.total_sek * i.exchange_rate AS total_amount,
+                   i.subtotal * i.exchange_rate AS subtotal, i.vat_amount * i.exchange_rate AS tax_amount,
+                   COALESCE(p.paid, 0) * i.exchange_rate AS paid_amount,
                    CASE WHEN i.status IN ('SENT', 'OVERDUE') THEN GREATEST(0,
                        i.total_sek - COALESCE(p.paid, 0) - COALESCE(c.credited, 0)
                        - CASE WHEN i.invoice_type = 'final' THEN COALESCE(i.deposit_amount, 0) ELSE 0 END
-                   ) ELSE 0 END AS outstanding_amount
+                   ) * i.exchange_rate ELSE 0 END AS outstanding_amount
             FROM invoices i
             LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM payments GROUP BY invoice_id) p ON p.invoice_id = i.id
             LEFT JOIN (SELECT invoice_id, SUM(total) AS credited FROM credit_notes
@@ -461,12 +462,18 @@ async def get_widget_data(
         if widget_type == "revenue_trend":
             rows = await db.execute(
                 text("""
-                    SELECT date_trunc('month', issue_date) AS month,
-                           SUM(total_sek * exchange_rate) AS revenue,
-                           COUNT(*) AS invoice_count
-                    FROM invoices
-                    WHERE org_id=:oid AND issue_date >= now() - make_interval(months => :m)
-                      AND status != 'DRAFT' AND deleted_at IS NULL
+                    SELECT date_trunc('month', day) AS month, SUM(amount) AS revenue, SUM(n) AS invoice_count
+                    FROM (
+                        SELECT i.issue_date AS day, 1 AS n,
+                               (i.total_sek - CASE WHEN i.invoice_type = 'final' THEN COALESCE(i.deposit_amount, 0) ELSE 0 END) * i.exchange_rate AS amount
+                        FROM invoices i
+                        WHERE i.org_id=:oid AND i.status != 'DRAFT' AND i.deleted_at IS NULL
+                        UNION ALL
+                        SELECT c.issue_date, 0, -c.total * COALESCE(i.exchange_rate, 1)
+                        FROM credit_notes c LEFT JOIN invoices i ON i.id = c.invoice_id
+                        WHERE c.org_id=:oid AND c.status = 'ISSUED'
+                    ) AS sales
+                    WHERE day >= now() - make_interval(months => :m)
                     GROUP BY 1 ORDER BY 1
                 """).bindparams(oid=org_id, m=months)
             )
@@ -475,10 +482,18 @@ async def get_widget_data(
         if widget_type == "top_customers":
             rows = await db.execute(
                 text("""
-                    SELECT c.company_name, SUM(i.total_sek * i.exchange_rate) AS revenue
-                    FROM invoices i JOIN customers c ON i.customer_id=c.id
-                    WHERE i.org_id=:oid AND i.status != 'DRAFT' AND i.deleted_at IS NULL
-                      AND i.issue_date >= now() - make_interval(months => :m)
+                    SELECT c.company_name, SUM(sales.amount) AS revenue
+                    FROM (
+                        SELECT i.customer_id, i.issue_date AS day,
+                               (i.total_sek - CASE WHEN i.invoice_type = 'final' THEN COALESCE(i.deposit_amount, 0) ELSE 0 END) * i.exchange_rate AS amount
+                        FROM invoices i
+                        WHERE i.org_id=:oid AND i.status != 'DRAFT' AND i.deleted_at IS NULL
+                        UNION ALL
+                        SELECT n.customer_id, n.issue_date, -n.total * COALESCE(i.exchange_rate, 1)
+                        FROM credit_notes n LEFT JOIN invoices i ON i.id = n.invoice_id
+                        WHERE n.org_id=:oid AND n.status = 'ISSUED'
+                    ) AS sales JOIN customers c ON sales.customer_id=c.id
+                    WHERE sales.day >= now() - make_interval(months => :m)
                     GROUP BY c.id, c.company_name ORDER BY revenue DESC LIMIT 10
                 """).bindparams(oid=org_id, m=months)
             )

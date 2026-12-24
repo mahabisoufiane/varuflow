@@ -38,12 +38,12 @@ from app.middleware.auth import get_current_member
 from app.features.invoicing.credit_note import (
     CreditNote, CreditNoteLine, CreditNoteStatus,
 )
-from app.features.invoicing.models import Customer, Invoice, Payment
+from app.features.invoicing.models import Customer, Invoice, InvoiceStatus, Payment
 from app.features.auth.organization import Organization
 from app.services import credit_note as svc_70
 from app.services.audit import log_action
 from app.services.stripe_events import close_payment_link
-from app.services.invoice_balance import close_if_settled, payable, reopen
+from app.services.invoice_balance import close_if_settled, invoice_due, payable
 from app.middleware.plan_check import require_module
 
 router = APIRouter(prefix="/api/credit-notes", tags=["credit-notes"], dependencies=[Depends(require_module("invoicing"))])
@@ -539,7 +539,8 @@ async def issue_credit_note(
     await db.flush()
     if row.invoice_id is not None:
         # Fully credited: nothing left to pay, so no more reminders.
-        row.closed_invoice = await close_if_settled(db, inv)
+        row.invoice_was_open = inv.status != InvoiceStatus.PAID
+        await close_if_settled(db, inv)
         close_payment_link(inv)
     await log_action(
         db,
@@ -584,15 +585,20 @@ async def void_credit_note(
         )
 
     prev_status = row.status
+    inv = None
+    if row.invoice_id is not None and prev_status == CreditNoteStatus.ISSUED:
+        inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
+        if inv is not None and inv.org_id != member.org_id:
+            inv = None
+    settled = inv is not None and await invoice_due(db, inv) <= 0
     row.status = CreditNoteStatus.VOIDED
     row.voided_at = datetime.now(tz=timezone.utc)
     row.void_reason = reason
 
     await db.flush()
-    if row.invoice_id is not None and row.closed_invoice:
-        inv = await db.get(Invoice, row.invoice_id, with_for_update=True)
-        if inv is not None and inv.org_id == member.org_id:
-            await reopen(db, inv)
+    # Payments and credit notes had settled the invoice, and now something is owed again.
+    if settled and row.invoice_was_open and inv.status == InvoiceStatus.PAID and await invoice_due(db, inv) > 0:
+        inv.status = InvoiceStatus.SENT
     await log_action(
         db,
         action="creditnote.voided",

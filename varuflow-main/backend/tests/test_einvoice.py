@@ -60,8 +60,9 @@ async def _seed_invoice(db, org_id):
 
 
 async def test_peppol_export_requires_pro_plan(db_session, two_orgs, client_factory):
-    """FREE org (default) must get 403 regardless of VAT format."""
+    """FREE org must get 403 regardless of VAT format."""
     org = two_orgs["a"]["org"]
+    org.plan = OrgPlan.FREE
     org.vat_number = "SE556000000101"  # valid VAT — still blocked by plan gate
     await db_session.commit()
 

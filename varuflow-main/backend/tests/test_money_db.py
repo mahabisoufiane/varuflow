@@ -104,6 +104,16 @@ async def test_voiding_leaves_an_invoice_paid_by_hand_alone(shop):
     assert await shop.status(inv) == InvoiceStatus.PAID
 
 
+async def test_voiding_reopens_an_invoice_that_payment_and_credit_closed(shop):
+    inv = await shop.invoice("1000")
+    note = await shop.credit(inv, "200")
+    await shop.ok("POST", f"/api/invoicing/invoices/{inv.id}/payments", 201, json={
+        "amount": "1000", "payment_date": TODAY.isoformat(), "method": "BANK_TRANSFER"})
+    assert await shop.status(inv) == InvoiceStatus.PAID
+    await shop.ok("POST", f"/api/credit-notes/{note['id']}/void", json={"reason": "Wrong invoice"})
+    assert await shop.status(inv) == InvoiceStatus.SENT
+
+
 async def test_vat_return_with_deposit_and_credit(shop):
     deposit = await shop.invoice("1000", invoice_type="deposit", deposit_amount=D("1250"))
     assert (await shop.boxes())["Box 10"] == D("250")
@@ -129,8 +139,50 @@ async def test_a_deposit_credited_before_the_final_invoice_is_not_deducted(shop)
     final.status = InvoiceStatus.SENT
     await shop.db.commit()
     assert (await shop.boxes())["Box 10"] == D("1250")
-    # One deposit is deducted once.
+    # One deposit is deducted once, unless the first final invoice was credited in full.
     await shop.ok("POST", "/api/invoicing/invoices", 409, json=body)
+    await shop.credit(final, "5000")
+    await shop.ok("POST", "/api/invoicing/invoices", 201, json=body)
+
+
+async def test_sales_count_a_deposit_once_and_leave_out_credits(shop):
+    from app.services.sales_figures import invoiced
+
+    deposit = await shop.invoice("1000", invoice_type="deposit", deposit_amount=D("1250"))
+    final = await shop.invoice("5000", invoice_type="final", parent_invoice_id=deposit.id, deposit_amount=D("1250"))
+    await shop.credit(final, "1000")
+    assert await invoiced(shop.db, shop.org.id, TODAY, TODAY) == (5000, 4000, 2)
+    data = (await shop.ok("GET", "/api/bi/widgets/revenue_trend"))["data"]
+    assert [(r["revenue"], r["count"]) for r in data] == [(5000, 2)]
+    assert (await shop.ok("GET", "/api/bi/widgets/top_customers"))["data"][0]["revenue"] == 5000
+
+
+async def test_portal_books_one_customer_per_person_and_hour(shop):
+    import asyncio
+    from datetime import datetime
+
+    from app.features.bookings.models import Service, Staff
+    from app.features.portal.portal import get_portal_customer
+    from app.main import app
+
+    service = Service(org_id=shop.org.id, name="Fitting", duration_minutes=60, price=D("500"))
+    every_day = {d: [{"start": "09:00", "end": "17:00"}] for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
+    shop.db.add_all([service, Staff(org_id=shop.org.id, name="Anna", working_hours=every_day)])
+    await shop.db.commit()
+    app.dependency_overrides[get_portal_customer] = lambda: (shop.customer.id, shop.org.id)
+
+    def book(hour):
+        day = datetime.combine(TODAY + timedelta(days=7), datetime.min.time())
+        body = {"service_id": str(service.id), "start_time": day.replace(hour=hour).isoformat()}
+        return shop.client.post("/api/portal/bookings", json=body)
+
+    try:
+        both = await asyncio.gather(book(10), book(10))
+        assert sorted(r.status_code for r in both) == [201, 409], [r.text for r in both]
+        assert (await book(3)).status_code == 409      # closed
+        assert (await book(11)).status_code == 201
+    finally:
+        app.dependency_overrides.pop(get_portal_customer, None)
 
 
 async def test_card_money_is_booked_once_and_closes_only_a_full_payment(shop):

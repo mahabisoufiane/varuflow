@@ -289,3 +289,25 @@ def test_shop_orders_keep_their_vat():
     order = {"line_items": [{"name": "Lamp", "quantity": 1, "total": "99.99", "total_tax": "25.00"}],
              "shipping_lines": [{"method_title": "Freight", "total": "40.00", "total_tax": "10.00"}]}
     assert [(x.line_total, x.tax_rate) for x in woo_lines(order)] == [(D("99.99"), 25), (40, 25)]
+
+
+def test_woo_keeps_foreign_rates_and_takes_a_discount_off():
+    from app.features.storefront.shopify_sync import woo_lines
+
+    def one(net, tax, **more):
+        return [(x.line_total, x.tax_rate) for x in woo_lines({"line_items": [{"name": "A", "total": net, "total_tax": tax}], **more})]
+
+    assert one("100", "19") == [(100, 19)]
+    assert one("100", "25.50") == [(100, D("25.50"))]
+    assert one("100", "25", fee_lines=[{"name": "Discount", "total": "-20", "total_tax": "-5"}]) == [(80, 25)]
+
+
+def test_a_return_is_split_by_vat_rate():
+    from types import SimpleNamespace as Line
+
+    from app.features.bookings.after_sales import split_by_vat_rate
+
+    sold = [Line(tax_rate=D("25"), line_total=D("1000")), Line(tax_rate=D("12"), line_total=D("1000"))]
+    parts = split_by_vat_rate(D("237"), sold)
+    assert [(r, n, v) for r, n, v in parts] == [(25, 100, 25), (12, 100, 12)]
+    assert split_by_vat_rate(D("125"), []) == [(25, 100, 25)]

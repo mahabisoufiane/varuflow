@@ -1479,6 +1479,9 @@ async def portal_loyalty_redeem(
 from zoneinfo import ZoneInfo
 
 from app.features.bookings.models import Appointment, Service, Staff
+from app.features.hr.staff_availability import StaffAvailabilityOverride
+from app.services import staff_availability
+from app.services.booking_engine import TimeWindow, break_windows_for_day, subtract_windows, working_hours_for_day
 
 
 @router.get("/services")
@@ -1495,6 +1498,26 @@ class BookingIn(BaseModel):
     service_id: str
     start_time: str
     notes: str | None = None
+
+
+async def _at_work(db: AsyncSession, person: Staff, start: datetime, end: datetime) -> bool:
+    """Is the whole time inside the person's hours that day, outside breaks and days off?"""
+    day = start.astimezone(ZoneInfo("Europe/Stockholm")).replace(hour=0, minute=0, second=0, microsecond=0)
+    overrides = (await db.scalars(
+        select(StaffAvailabilityOverride).where(
+            StaffAvailabilityOverride.staff_id == person.id,
+            StaffAvailabilityOverride.end_at > day,
+            StaffAvailabilityOverride.start_at < day + timedelta(days=1),
+        )
+    )).all()
+    hours = staff_availability.apply_overrides(
+        [staff_availability.Interval(w.start, w.end) for w in working_hours_for_day(person.working_hours, day)],
+        [staff_availability.Override(kind=o.kind, start=o.start_at, end=o.end_at) for o in overrides],
+    )
+    windows = subtract_windows(
+        [TimeWindow(h.start, h.end) for h in hours], break_windows_for_day(person.break_times, day)
+    )
+    return any(w.start <= start and end <= w.end for w in windows)
 
 
 @router.post("/bookings", status_code=201)
@@ -1515,15 +1538,21 @@ async def portal_create_booking(
     end = start + timedelta(minutes=service.duration_minutes)
     if start < datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Choose a time that is still to come")
-    # Somebody has to be free at that time. The row lock keeps two customers from getting the same person.
+    # One portal booking at a time per company. The question who is free comes after the lock,
+    # in a statement of its own, so that it sees what the one before has booked.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"portal-booking:{org_id}"))))
     busy = select(Appointment.staff_id).where(
         Appointment.org_id == org_id, Appointment.status.not_in(("cancelled", "no_show")),
         Appointment.start_time < end, Appointment.end_time > start,
     )
-    staff = await db.scalar(
-        select(Staff).where(Staff.org_id == org_id, Staff.is_active.is_(True), Staff.id.not_in(busy))
-        .order_by(Staff.name).limit(1).with_for_update()
-    )
+    free = select(Staff).where(Staff.org_id == org_id, Staff.is_active.is_(True), Staff.id.not_in(busy))
+    if service.staff_id:
+        free = free.where(Staff.id == service.staff_id)
+    staff = None
+    for person in (await db.scalars(free.order_by(Staff.name))).all():
+        if await _at_work(db, person, start, end):
+            staff = person
+            break
     if not staff:
         raise HTTPException(status_code=409, detail="Nobody is free at this time. Choose another time.")
     appt = Appointment(

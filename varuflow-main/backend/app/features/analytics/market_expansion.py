@@ -1,4 +1,5 @@
 """Market Expansion Checklist router — per-country expansion readiness."""
+import copy
 import logging
 from datetime import date
 from decimal import Decimal
@@ -6,7 +7,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -179,7 +179,7 @@ async def update_item(
         if not cl:
             raise HTTPException(status_code=404, detail="Checklist not found")
 
-        items = list(cl.items or [])
+        items = copy.deepcopy(cl.items or [])  # a changed copy, or the change is not noticed
         for item in items:
             if item.get("id") == body.item_id:
                 item["done"] = body.done
@@ -189,7 +189,7 @@ async def update_item(
             raise HTTPException(status_code=404, detail="Item not found")
 
         done_count = sum(1 for i in items if i.get("done"))
-        set_committed_value(cl, "items", items)
+        cl.items = items
         cl.completion_pct = Decimal(str(round(done_count / len(items) * 100, 2))) if items else Decimal("0")
         await db.commit()
         await db.refresh(cl)

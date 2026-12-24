@@ -191,6 +191,24 @@ async def update_return(
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+def split_by_vat_rate(total: Decimal, sold: list) -> list[tuple[Decimal, Decimal, Decimal]]:
+    """``(rate, without VAT, VAT)`` per rate of what was sold. The parts add up to *total*."""
+    weights: dict[Decimal, Decimal] = {}
+    for line in sold:
+        rate = Decimal(line.tax_rate)
+        weights[rate] = weights.get(rate, Decimal("0")) + line.line_total * (1 + rate / 100)
+    whole = sum(weights.values(), Decimal("0"))
+    if whole <= 0:
+        weights, whole = {Decimal("25"): Decimal("1")}, Decimal("1")
+    parts, left = [], total
+    for i, (rate, weight) in enumerate(weights.items(), 1):
+        share = left if i == len(weights) else (total * weight / whole).quantize(Decimal("0.01"))
+        left -= share
+        net = (share / (1 + rate / 100)).quantize(Decimal("0.01"))
+        parts.append((rate, net, share - net))
+    return parts
+
+
 class ApproveReturn(BaseModel):
     refund_amount: float | None = None
     resolution_notes: str | None = None
@@ -208,6 +226,7 @@ async def approve_return(
         org_id = member["org_id"]
         rr = await db.scalar(
             select(ReturnRequest).where(ReturnRequest.id == uuid.UUID(return_id), ReturnRequest.org_id == org_id)
+            .with_for_update()  # a double click must not approve it twice
         )
         if not rr:
             raise HTTPException(status_code=404, detail="Return request not found")
@@ -226,14 +245,15 @@ async def approve_return(
         # Auto-create draft credit note
         try:
             from app.features.invoicing.credit_note import CreditNote, CreditNoteLine, CreditNoteStatus
-            from app.features.invoicing.models import Invoice
+            from app.features.invoicing.models import Invoice, InvoiceLineItem
             from app.services.local_time import local_today
             invoice = await db.get(Invoice, rr.invoice_id) if rr.invoice_id else None
-            rate = Decimal("25")
-            if invoice and invoice.org_id == org_id and invoice.subtotal:
-                rate = (invoice.vat_amount / invoice.subtotal * 100).quantize(Decimal("0.01"))
+            sold = []
+            if invoice and invoice.org_id == org_id:
+                sold = (await db.scalars(select(InvoiceLineItem).where(InvoiceLineItem.invoice_id == invoice.id))).all()
             total = rr.refund_amount or Decimal("0")
-            net = (total / (1 + rate / 100)).quantize(Decimal("0.01"))
+            parts = split_by_vat_rate(total, [x for x in sold if x.product_id and x.product_id == rr.product_id] or sold)
+            net = sum(n for _, n, _ in parts)
             reason = f"Return #{str(rr.id)[:8]}" + (f": {rr.description[:80]}" if rr.description else "")
             cn = CreditNote(
                 org_id=org_id,
@@ -247,9 +267,10 @@ async def approve_return(
                 reason=reason,
                 status=CreditNoteStatus.DRAFT,
             )
-            cn.lines = [CreditNoteLine(
-                description=reason, quantity=Decimal("1"), unit_price=net, tax_rate=rate, line_total=net, position=0,
-            )]
+            cn.lines = [
+                CreditNoteLine(description=reason, quantity=Decimal("1"), unit_price=n, tax_rate=rate, line_total=n, position=i)
+                for i, (rate, n, _) in enumerate(parts)
+            ]
             async with db.begin_nested():
                 db.add(cn)
             credit_note_id = str(cn.id)

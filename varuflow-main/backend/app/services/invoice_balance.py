@@ -50,15 +50,7 @@ async def invoice_due(db: AsyncSession, inv: Invoice) -> Decimal:
     return amount_due(inv, paid, credited)
 
 
-async def close_if_settled(db: AsyncSession, inv: Invoice) -> bool:
-    """Mark the invoice as paid when a credit note leaves nothing to pay. True when it did."""
+async def close_if_settled(db: AsyncSession, inv: Invoice) -> None:
+    """Mark the invoice as paid when a credit note leaves nothing to pay."""
     if inv.status in (InvoiceStatus.SENT, InvoiceStatus.OVERDUE) and await invoice_due(db, inv) <= 0:
         inv.status = InvoiceStatus.PAID
-        return True
-    return False
-
-
-async def reopen(db: AsyncSession, inv: Invoice) -> None:
-    """The credit note that closed the invoice was voided."""
-    if inv.status == InvoiceStatus.PAID and await invoice_due(db, inv) > 0:
-        inv.status = InvoiceStatus.SENT
