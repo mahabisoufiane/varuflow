@@ -58,7 +58,7 @@ finally:
 from app.main import app
 from app.middleware.auth import MemberCtx, get_current_member, get_current_user
 from app.middleware.rate_limit import _reset_for_tests as _reset_rate_limit
-from app.features.auth.organization import Organization, OrganizationMember, OrgRole
+from app.features.auth.organization import Organization, OrganizationMember, OrgPlan, OrgRole
 
 
 @pytest.fixture(autouse=True)
@@ -91,11 +91,28 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+async def remove_company(db: AsyncSession, org_id: uuid.UUID) -> None:
+    """Delete a company and everything a test made for it; other tests count rows."""
+    await db.rollback()
+    await db.execute(text("SET LOCAL session_replication_role = replica"))
+    await db.execute(text("DELETE FROM invoice_line_items WHERE invoice_id IN (SELECT id FROM invoices WHERE org_id = :o)"), {"o": org_id})
+    tables = (await db.scalars(text(
+        "SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name) "
+        "WHERE c.column_name = 'org_id' AND c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.data_type = 'uuid'"
+    ))).all()
+    for table in tables:
+        await db.execute(text(f'DELETE FROM "{table}" WHERE org_id = :o'), {"o": org_id})
+    await db.execute(text("DELETE FROM organizations WHERE id = :o"), {"o": org_id})
+    await db.commit()
+
+
 @pytest_asyncio.fixture
 async def two_orgs(db_session: AsyncSession):
     """Create two isolated organizations with one owner each."""
-    org_a = Organization(id=uuid.uuid4(), name="Alpha AB", org_number="556000-0001")
-    org_b = Organization(id=uuid.uuid4(), name="Bravo AB", org_number="556000-0002")
+    # On PRO, because most modules are not part of the free plan. Tests of the free plan set it themselves.
+    org_a = Organization(id=uuid.uuid4(), name="Alpha AB", org_number="556000-0001", plan=OrgPlan.PRO)
+    org_b = Organization(id=uuid.uuid4(), name="Bravo AB", org_number="556000-0002", plan=OrgPlan.PRO)
+    ids = (org_a.id, org_b.id)
 
     user_a_id = uuid.uuid4()
     user_b_id = uuid.uuid4()
@@ -111,10 +128,8 @@ async def two_orgs(db_session: AsyncSession):
         "b": {"org": org_b, "user_id": user_b_id, "member": member_b},
     }
 
-    # Teardown — cascade removes members + any related rows created in tests
-    await db_session.delete(org_a)
-    await db_session.delete(org_b)
-    await db_session.commit()
+    for org_id in ids:
+        await remove_company(db_session, org_id)
 
 
 @pytest.fixture

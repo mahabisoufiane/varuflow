@@ -17,6 +17,7 @@ from app.features.expenses.models import Expense, ExpenseStatus
 from app.features.inventory.models import Product
 from app.features.invoicing.models import Customer, Invoice, InvoiceLineItem, InvoiceStatus, Payment, PaymentMethod
 from app.services.local_time import local_today
+from tests.conftest import remove_company
 
 TODAY = date.today()
 
@@ -83,19 +84,7 @@ async def shop(db_session, client_factory):
     org_id = org.id
     async with client_factory(member) as client:
         yield Shop(db_session, client, org, member, customer, product)
-    # Everything of this company goes, whatever the test made; other tests count rows.
-    await db_session.rollback()
-    await db_session.execute(text("SET LOCAL session_replication_role = replica"))
-    await db_session.execute(text(
-        "DELETE FROM invoice_line_items WHERE invoice_id IN (SELECT id FROM invoices WHERE org_id = :o)"), {"o": org_id})
-    tables = (await db_session.scalars(text(
-        "SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name) "
-        "WHERE c.column_name = 'org_id' AND c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.data_type = 'uuid'"
-    ))).all()
-    for table in tables:
-        await db_session.execute(text(f'DELETE FROM "{table}" WHERE org_id = :o'), {"o": org_id})
-    await db_session.execute(text("DELETE FROM organizations WHERE id = :o"), {"o": org_id})
-    await db_session.commit()
+    await remove_company(db_session, org_id)
 
 
 async def test_a_credit_note_closes_its_invoice_and_voiding_opens_it(shop):
